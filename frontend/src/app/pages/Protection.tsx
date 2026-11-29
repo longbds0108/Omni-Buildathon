@@ -10,14 +10,19 @@ export function Protection() {
   const s = useSim();
   const notify = useNotify();
   const p = s.position;
-  const [limit, setLimit] = useState(() => (p.maxRepayE6 > 0n ? fmtMusd(p.maxRepayE6) : "120"));
+  const [limit, setLimit] = useState(() => (p.maxRepayE6 > 0n ? fmtMusd(p.maxRepayE6) : "300"));
+  const [trigger, setTrigger] = useState(() => fmtMusd(p.triggerE6));
+  const triggerE6 = parseUnits(trigger, 6);
   const [fund, setFund] = useState("");
   const [withdraw, setWithdraw] = useState("");
   const limitE6 = parseUnits(limit, 6);
   const fundE6 = parseUnits(fund, 6);
   const withdrawE6 = parseUnits(withdraw, 6);
   const atTrigger = repayPlan({ ...p, priceE6: p.triggerE6 });
-  const triggersMatch = p.triggerE6 === s.routeTriggerE6;
+  const live = s.routeActive !== undefined;
+  // ReactiveRepay mirrors the vault's RouteUpdated event; a fresh change shows as "Syncing" for a few seconds.
+  const mirrored = !live || (p.enabled ? s.routeActive && s.routeTriggerE6 === p.triggerE6 : !s.routeActive);
+  const ruleValid = triggerE6 !== null && triggerE6 > 0n && limitE6 !== null && limitE6 > 0n;
   const callbacksCovered = atTrigger.amountE6 > 0n ? p.reserveE6 / atTrigger.amountE6 : null;
 
   return (
@@ -29,7 +34,7 @@ export function Protection() {
             The repay <em>rule</em>
           </>
         }
-        lead="A reserve you fund, a limit per callback and an on/off switch. When the price lands at or under the trigger, the vault repays from the reserve, never from your wallet."
+        lead="Your own trigger price, a reserve you fund and a limit per callback. When the price lands at or under your trigger, the vault repays from the reserve, never from your wallet. Reactive Network picks up every change by itself."
       >
         <SimTag />
       </PageHead>
@@ -48,16 +53,19 @@ export function Protection() {
       </div>
 
       <div className="grid grid--2">
-        <Card title="Rule" note="One configuration call sets the limit and the switch together" actions={<Pill tone={p.enabled ? "ok" : "warn"}>{p.enabled ? "Enabled" : "Disabled"}</Pill>}>
+        <Card title="Rule" note="One call sets the trigger, the limit and the switch together" actions={<Pill tone={p.enabled ? "ok" : "warn"}>{p.enabled ? "Enabled" : "Disabled"}</Pill>}>
           <div className="form">
+            <Field id="trigger" label="Trigger price" suffix="USD" value={trigger} onChange={setTrigger} invalid={triggerE6 === null || triggerE6 === 0n} hint={`At or under this price the vault repays. Now ${fmtPrice(s.oracle.priceE6)}.`} />
             <Field id="limit" label="Max repay per callback" suffix="mUSD" value={limit} onChange={setLimit} invalid={limitE6 === null} hint="The vault never repays more than this in one callback." />
             <div className="btn-row">
-              <button className="btn btn--primary btn--sm" disabled={!p.open || limitE6 === null} onClick={() => limitE6 !== null && notify(actions.configureProtection(limitE6, p.enabled || limitE6 > 0n))}>
-                Save limit
+              <button className="btn btn--primary btn--sm" disabled={!p.open || !ruleValid} onClick={() => ruleValid && notify(actions.configureProtection(triggerE6!, limitE6!, true))}>
+                {p.enabled ? "Save rule" : "Turn protection on"}
               </button>
-              <button className="btn btn--ghost btn--sm" disabled={!p.open || limitE6 === null} onClick={() => limitE6 !== null && notify(actions.configureProtection(limitE6, !p.enabled))}>
-                {p.enabled ? "Turn protection off" : "Turn protection on"}
-              </button>
+              {p.enabled && (
+                <button className="btn btn--ghost btn--sm" disabled={!p.open} onClick={() => notify(actions.configureProtection(p.triggerE6, p.maxRepayE6 > 0n ? p.maxRepayE6 : 1n, false))}>
+                  Turn protection off
+                </button>
+              )}
             </div>
             <p className="fine">
               Each configuration records the oracle version at that moment, now <b className="mono">v{p.configVersion}</b>. Callbacks for that version or older are ignored, so an old request can never act on a changed rule.
@@ -89,15 +97,16 @@ export function Protection() {
       </div>
 
       <div className="grid grid--2">
-        <Card title="Triggers" note="The route and the vault each check the price" actions={<Pill tone={triggersMatch ? "ok" : "bad"}>{triggersMatch ? "Match" : "Mismatch"}</Pill>}>
+        <Card title="Triggers" note="The vault publishes the rule; ReactiveRepay mirrors it" actions={<Pill tone={mirrored ? "ok" : "warn"}>{mirrored ? "In sync" : "Syncing"}</Pill>}>
           <div className="kvs">
-            <Row k={`Route trigger · ReactiveRepay on ${CHAINS.lasna.name}`} v={fmtPrice(s.routeTriggerE6)} />
-            <Row k={`Vault trigger · LendingVault on ${CHAINS.base.name}`} v={fmtPrice(p.triggerE6)} />
+            <Row k={`Vault rule · LendingVault on ${CHAINS.base.name}`} v={p.enabled ? fmtPrice(p.triggerE6) : "off"} />
+            <Row k={`Mirrored · ReactiveRepay on ${CHAINS.lasna.name}`} v={!live ? fmtPrice(s.routeTriggerE6) : s.routeActive ? fmtPrice(s.routeTriggerE6) : "not watching"} />
+            {s.routes !== undefined && <Row k="Loans ReactiveRepay protects" v={`${s.routes} of 32`} />}
             <Row k="Target after repay" v="150%" />
             <Row k="Price freshness" v="15 min" />
           </div>
           <p className="fine">
-            The route decides whether to ask for a callback. The vault's own configuration has the final word. Changing the route trigger takes a new deployment of ReactiveRepay. The limit, the reserve and the switch change here.
+            Every change emits <code>RouteUpdated</code> on {CHAINS.base.name}. ReactiveRepay on {CHAINS.lasna.name} is subscribed to it and updates its copy of your trigger within seconds: no new deployment, no operator. The vault still re-checks your own rule before it moves any funds.
           </p>
         </Card>
 

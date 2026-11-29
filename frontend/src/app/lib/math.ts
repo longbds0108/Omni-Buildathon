@@ -9,8 +9,10 @@ export const BPS = 10_000n;
 
 export const OPEN_MIN_BPS = 16_000n; // openPosition reverts under 160%
 export const TARGET_BPS = 15_000n; // a repay brings the position back to 150%
-export const LIQ_BPS = 12_000n; // display only: Simulated liquidation line
-export const DEMO_TRIGGER_E6 = 1_350n * E6; // $1,350, both on the vault and on the Lasna route
+export const LIQ_BPS = 12_000n; // under 120% anyone may liquidate (repay all debt, take collateral + 5%)
+export const LIQ_BONUS_BPS = 500n;
+export const MAX_MOVE_BPS = 4_000n; // a public stress price may move at most 40% per update
+export const DEMO_TRIGGER_E6 = 1_350n * E6; // suggested trigger; each borrower sets their own
 export const FRESHNESS_S = 15 * 60; // a price older than 15 minutes is stale
 
 export const collateralValueE6 = (collateralE18: bigint, priceE6: bigint) => (collateralE18 * priceE6) / E18;

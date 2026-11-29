@@ -6,6 +6,8 @@ import { CHAINS } from "../lib/manifest";
 import { useNow, useSim } from "../lib/store";
 import { Card, Empty, PageHead, Pill, Row, RunLink, RunSteps, SimTag, Stat, StatusChip, fmtLatency } from "../components/ui";
 import { PriceChart, RatioGauge } from "../components/visuals";
+import { Comparison, latencySummary } from "../components/insights";
+import { shortHex } from "../lib/format";
 
 export function Overview() {
   const s = useSim();
@@ -22,6 +24,7 @@ export function Overview() {
   const change = prev ? (Number(s.oracle.priceE6 - prev) / Number(prev)) * 100 : null;
   const toTrigger = s.oracle.priceE6 > p.triggerE6 ? (Number(s.oracle.priceE6 - p.triggerE6) / Number(s.oracle.priceE6)) * 100 : 0;
 
+  const lat = latencySummary(s.loops ?? []);
   const state = !p.open
     ? { tone: "muted" as const, text: "No position" }
     : p.debtE6 === 0n
@@ -32,7 +35,15 @@ export function Overview() {
 
   return (
     <>
-      <PageHead eyebrow="Dashboard" title="Overview" lead="The demo position on Base Sepolia and the reactive route on Lasna that answers every price log.">
+      <PageHead
+        eyebrow="Dashboard"
+        title="Overview"
+        lead={
+          <>
+            {s.focus ? <>Loan of {shortHex(s.focus)} on Base Sepolia. </> : null}ReactiveRepay on Lasna watches every price update and every borrower's own trigger, and calls the vault back when a loan needs repaying.
+          </>
+        }
+      >
         <SimTag />
       </PageHead>
 
@@ -61,10 +72,16 @@ export function Overview() {
             <Stat label="Reserve" value={fmtMusd(p.reserveE6)} sub="mUSD for repays" />
             <Stat label="Max per repay" value={fmtMusd(p.maxRepayE6)} sub="mUSD per callback" />
             <Stat label="Vault trigger" value={fmtPrice(p.triggerE6)} sub={CHAINS.base.name} />
-            <Stat label="Route trigger" value={fmtPrice(s.routeTriggerE6)} sub={CHAINS.lasna.name} />
+            {s.loops ? (
+              <Stat label="Median loop" value={lat.n ? `${lat.medianS} s` : "—"} sub={lat.n ? `${lat.medianBlocks} blocks · ${lat.n} loops` : "no loop yet"} tone="brand" />
+            ) : (
+              <Stat label="Route trigger" value={fmtPrice(s.routeTriggerE6)} sub={CHAINS.lasna.name} />
+            )}
             <Stat label="Protection" value={p.enabled ? "On" : "Off"} sub={`configured at v${p.configVersion}`} tone={p.enabled ? "ok" : "warn"} />
             <Stat label="Vault liquidity" value={fmtMusd(s.liquidityE6)} sub="mUSD to lend" />
           </div>
+
+          <Comparison />
 
           <Card title="Recent activity" actions={<Link to="/activity">All activity →</Link>}>
             <div className="table-wrap">
@@ -108,15 +125,15 @@ export function Overview() {
               <>
                 <RatioGauge bps={ratio} />
                 <div className="kvs">
-                  <Row k="Repay fires at" v={fmtPrice(p.triggerE6)} />
+                  <Row k="Repay fires at" v={p.enabled ? fmtPrice(p.triggerE6) : "protection off"} />
                   <Row k="Target after repay" v="150%" />
-                  <Row k="Simulated liquidation line" v={liqPrice === null ? "—" : fmtPrice(liqPrice)} />
+                  <Row k="Liquidation price (120%)" v={liqPrice === null ? "—" : fmtPrice(liqPrice)} />
                 </div>
               </>
             ) : (
               <Empty
                 title="No open position"
-                body="Open the demo position to start: 1 mCOL against 1,000 mUSD."
+                body="This wallet has no open loan. Claim test tokens and open one, or view a demo loan from the sidebar."
                 action={
                   <Link className="btn btn--primary btn--sm" to="/position">
                     Open a position
@@ -138,7 +155,7 @@ export function Overview() {
                 </div>
               </>
             ) : (
-              <Empty title="No price updates yet" body="Push a price from the top bar." />
+              <Empty title="No price updates yet" body="Sync the market price or push a stress price from the top bar." />
             )}
           </Card>
 

@@ -38,7 +38,7 @@ const steps = [
 const known = {
   base: {
     [String(base.vault).toLowerCase()]: "LendingVault",
-    [String(base.oracle).toLowerCase()]: "MockOracle",
+    [String(base.oracle).toLowerCase()]: "PriceOracle",
     [String(base.collateral).toLowerCase()]: "mCOL",
     [String(base.musd).toLowerCase()]: "mUSD",
     [String(receiver.receiver).toLowerCase()]: "RepayReceiver",
@@ -72,6 +72,7 @@ const manifest = {
     collateral: base.collateral,
     musd: base.musd,
     oracle: base.oracle,
+    priceFeed: base.priceFeed && !/^0x0{40}$/i.test(base.priceFeed) ? base.priceFeed : null,
     vault: base.vault,
     receiver: receiver.receiver,
     callbackProxy: receiver.callbackProxy,
@@ -84,7 +85,8 @@ const manifest = {
     systemContract: "0x8888888888888888888888888888888888888888",
   },
   borrower: base.borrower,
-  triggerPriceE6: String(lasna.triggerPriceE6),
+  demo: { protected: base.borrower, unprotected: base.unprotected && !/^0x0{40}$/i.test(base.unprotected) ? base.unprotected : null },
+  triggerPriceE6: "1350000000",
   callbackGasLimit: Number(lasna.callbackGasLimit),
   funding: { receiverWei: String(receiver.funding), reactiveWei: String(wire.funding) },
   transactions,

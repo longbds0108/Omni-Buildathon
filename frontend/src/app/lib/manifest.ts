@@ -19,12 +19,18 @@ export interface Manifest {
     collateral: Address;
     musd: Address;
     oracle: Address;
+    /** Chainlink ETH/USD on Base Sepolia, or null when the oracle has no feed (local). */
+    priceFeed?: Address | null;
     vault: Address;
     receiver: Address;
     callbackProxy: Address;
   };
   lasna: { name: string; chainId: number; rpc: string; explorer: string | null; deployBlock: number; reactiveRepay: Address; systemContract: Address };
+  /** The protected demo loan. */
   borrower: Address;
+  /** Two identical demo loans, one protected and one not, for the side-by-side comparison. */
+  demo?: { protected: Address; unprotected: Address | null };
+  /** Suggested default trigger for new protection rules. Each borrower picks their own. */
   triggerPriceE6: string;
   callbackGasLimit: number;
   funding: { receiverWei: string; reactiveWei: string };
@@ -116,11 +122,12 @@ export async function loadManifest(): Promise<void> {
   }
 }
 
-const receiverAbi = parseAbi(["function executeRepay(address reactiveSender, uint256 oracleVersion, bytes32 originTxHash)"]);
+const receiverAbi = parseAbi(["function executeRepay(address reactiveSender, address[] borrowers, uint256 oracleVersion, bytes32 originTxHash)"]);
 
 /** The callback payload as ReactiveRepay encodes it (sender = address(0)) and as the proxy delivers it. */
-export function callbackPayload(version: number, originTx: Hex) {
+export function callbackPayload(version: number, originTx: Hex, batch: string[] = [contracts.borrower]) {
+  const borrowers = batch.map((b) => getAddress(b));
   const encode = (sender: Address) =>
-    encodeFunctionData({ abi: receiverAbi, functionName: "executeRepay", args: [sender, BigInt(version), originTx] });
+    encodeFunctionData({ abi: receiverAbi, functionName: "executeRepay", args: [sender, borrowers, BigInt(version), originTx] });
   return { requested: encode("0x0000000000000000000000000000000000000000"), delivered: encode(contracts.reactiveRepay) };
 }

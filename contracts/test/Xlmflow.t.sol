@@ -7,23 +7,28 @@ import { ISystemContract } from "@reactive/src/interfaces/ISystemContract.sol";
 import { AbstractPayer } from "@reactive/src/base/AbstractPayer.sol";
 import { AbstractCallback } from "@reactive/src/base/AbstractCallback.sol";
 import { TestToken } from "../src/TestToken.sol";
-import { MockOracle } from "../src/MockOracle.sol";
+import { PriceOracle, IAggregatorV3 } from "../src/PriceOracle.sol";
 import { LendingVault } from "../src/LendingVault.sol";
 import { ReactiveRepay } from "../src/ReactiveRepay.sol";
 import { RepayReceiver } from "../src/RepayReceiver.sol";
 import { MockSystemContract } from "../src/mocks/MockSystemContract.sol";
 import { MockCallbackProxy } from "../src/mocks/MockCallbackProxy.sol";
+import { MockPriceFeed } from "../src/mocks/MockPriceFeed.sol";
 
-/// @notice The whole loop on one EVM: oracle → (mock system) → ReactiveRepay → (mock proxy) → receiver → vault.
+/// @notice The whole loop on one EVM: oracle and vault logs → (mock system) → ReactiveRepay → (mock proxy) → receiver
+///         → vault. `_relay` hands every subscribed log to the reactive contract, as Reactive Network does.
 contract XlmflowTest is Test {
     address constant SYSTEM = 0x8888888888888888888888888888888888888888;
     uint256 constant BASE_SEPOLIA = 84532;
     uint256 constant E6 = 1e6;
     uint256 constant TRIGGER = 1_350 * E6;
+    bytes32 constant PRICE_TOPIC = keccak256("PriceUpdated(uint256,uint256,uint256)");
+    bytes32 constant ROUTE_TOPIC = keccak256("RouteUpdated(address,uint256,bool)");
 
     TestToken col;
     TestToken musd;
-    MockOracle oracle;
+    MockPriceFeed feed;
+    PriceOracle oracle;
     LendingVault vault;
     ReactiveRepay reactive;
     RepayReceiver receiver;
@@ -32,64 +37,78 @@ contract XlmflowTest is Test {
 
     address borrower = makeAddr("borrower");
     address other = makeAddr("other");
+    address liquidator = makeAddr("liquidator");
     uint256 delivered; // callbacks already handed to the proxy
+    uint256 txNonce;
 
     function setUp() public {
         vm.warp(1_760_000_000);
-        col = new TestToken("Mock Collateral", "mCOL", 18, address(this));
-        musd = new TestToken("Mock USD", "mUSD", 6, address(this));
-        oracle = new MockOracle(address(this));
+        feed = new MockPriceFeed();
+        feed.set(1_800e8, block.timestamp);
+        col = new TestToken("Mock Collateral", "mCOL", 18, 2e18, address(this));
+        musd = new TestToken("Mock USD", "mUSD", 6, 2_000 * E6, address(this));
+        oracle = new PriceOracle(address(this), IAggregatorV3(address(feed)));
         vault = new LendingVault(col, musd, oracle, address(this));
 
         vm.etch(SYSTEM, type(MockSystemContract).runtimeCode);
         sys = MockSystemContract(payable(SYSTEM));
         proxy = new MockCallbackProxy();
 
-        reactive = new ReactiveRepay(BASE_SEPOLIA, address(oracle), BASE_SEPOLIA, borrower, TRIGGER, 600_000);
-        receiver = new RepayReceiver(address(proxy), address(reactive), vault, borrower);
+        reactive = new ReactiveRepay(BASE_SEPOLIA, address(oracle), address(vault), BASE_SEPOLIA, 1_000_000);
+        receiver = new RepayReceiver(address(proxy), address(reactive), vault);
         vault.setReceiver(address(receiver));
         reactive.setRecipient(address(receiver));
         reactive.subscribe();
 
-        musd.mint(address(this), 10_000 * E6);
+        musd.mint(address(this), 100_000 * E6);
         musd.approve(address(vault), type(uint256).max);
-        vault.seedLiquidity(10_000 * E6);
-        col.mint(borrower, 5e18);
-        musd.mint(borrower, 1_000 * E6);
-        col.mint(other, 5e18);
-        musd.mint(other, 1_000 * E6);
-        vm.startPrank(borrower);
-        col.approve(address(vault), type(uint256).max);
-        musd.approve(address(vault), type(uint256).max);
-        vm.stopPrank();
-        vm.startPrank(other);
+        vault.seedLiquidity(100_000 * E6);
+        _fund(borrower);
+        _fund(other);
+        _fund(liquidator);
+    }
+
+    /* ───────── helpers ───────── */
+
+    function _fund(address who) internal {
+        col.mint(who, 5e18);
+        musd.mint(who, 1_000 * E6);
+        vm.startPrank(who);
         col.approve(address(vault), type(uint256).max);
         musd.approve(address(vault), type(uint256).max);
         vm.stopPrank();
     }
 
-    /* ───────── helpers ───────── */
+    /// A Base Sepolia log exactly as the system contract hands it to react().
+    function _rec(Vm.Log memory l) internal returns (IReactive.LogRecord memory r) {
+        r.chainId = BASE_SEPOLIA;
+        r.contractAddress = l.emitter;
+        r.topic0 = uint256(l.topics[0]);
+        if (l.topics.length > 1) r.topic1 = uint256(l.topics[1]);
+        if (l.topics.length > 2) r.topic2 = uint256(l.topics[2]);
+        if (l.topics.length > 3) r.topic3 = uint256(l.topics[3]);
+        r.data = l.data;
+        r.blockNumber = block.number;
+        r.opCode = l.topics.length;
+        r.blockHash = uint256(blockhash(block.number));
+        r.txHash = uint256(keccak256(abi.encode("tx", ++txNonce)));
+    }
 
-    /// Posts a price and returns the oracle log exactly as the system contract would hand it to react().
-    function _price(uint256 priceE6) internal returns (IReactive.LogRecord memory log) {
+    /// Delivers every subscribed log (oracle PriceUpdated, vault RouteUpdated) from `logs` to ReactiveRepay.
+    function _relay(Vm.Log[] memory logs) internal {
+        for (uint256 i; i < logs.length; ++i) {
+            Vm.Log memory l = logs[i];
+            bool priceLog = l.emitter == address(oracle) && l.topics[0] == PRICE_TOPIC;
+            bool routeLog = l.emitter == address(vault) && l.topics[0] == ROUTE_TOPIC;
+            if (priceLog || routeLog) _react(_rec(l));
+        }
+    }
+
+    /// Posts a price and returns its log, not yet delivered.
+    function _price(uint256 priceE6) internal returns (IReactive.LogRecord memory) {
         vm.recordLogs();
         oracle.setPrice(priceE6);
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        Vm.Log memory l = logs[0];
-        log = IReactive.LogRecord({
-            chainId: BASE_SEPOLIA,
-            contractAddress: l.emitter,
-            topic0: uint256(l.topics[0]),
-            topic1: uint256(l.topics[1]),
-            topic2: 0,
-            topic3: 0,
-            data: l.data,
-            blockNumber: block.number,
-            opCode: l.topics.length,
-            blockHash: uint256(blockhash(block.number)),
-            txHash: uint256(keccak256(abi.encode("tx", oracle.version()))),
-            logIndex: 0
-        });
+        return _rec(vm.getRecordedLogs()[0]);
     }
 
     function _react(IReactive.LogRecord memory log) internal {
@@ -109,14 +128,33 @@ contract XlmflowTest is Test {
         _react(_price(priceE6));
     }
 
+    function _configure(address who, uint256 trigger, uint256 limit, bool enabled) internal {
+        vm.recordLogs();
+        vm.prank(who);
+        vault.configureProtection(trigger, limit, enabled);
+        _relay(vm.getRecordedLogs());
+    }
+
+    function _open(address who, uint256 colAmount, uint256 debt, uint256 reserve) internal {
+        vm.startPrank(who);
+        vault.openPosition(colAmount, debt);
+        if (reserve > 0) vault.fundReserve(reserve);
+        vm.stopPrank();
+    }
+
     /// Setup of the acceptance scenario: $1,800, 1 mCOL, 1,000 mUSD, 150 reserve, 120 limit, protection on.
     function _setup() internal {
         _priceAndRun(1_800 * E6);
-        vm.startPrank(borrower);
-        vault.openPosition(1e18, 1_000 * E6);
-        vault.fundReserve(150 * E6);
-        vault.configureProtection(TRIGGER, 120 * E6, true);
-        vm.stopPrank();
+        _open(borrower, 1e18, 1_000 * E6, 150 * E6);
+        _configure(borrower, TRIGGER, 120 * E6, true);
+    }
+
+    /// Borrowers named in a requested callback.
+    function _batchOf(uint256 i) internal view returns (address[] memory borrowers) {
+        bytes memory p = sys.callbackAt(i).payload;
+        bytes memory args = new bytes(p.length - 4);
+        for (uint256 j; j < args.length; ++j) args[j] = p[j + 4];
+        (, borrowers,,) = abi.decode(args, (address, address[], uint256, bytes32));
     }
 
     function _pos() internal view returns (LendingVault.Position memory) {
@@ -133,7 +171,8 @@ contract XlmflowTest is Test {
         _setup();
         assertEq(vault.ratioBps(borrower), 18_000);
         assertEq(_pos().reserve, 150 * E6);
-        assertEq(sys.subscriptionCount(), 1);
+        assertEq(sys.subscriptionCount(), 2, "vault routes + oracle prices");
+        assertEq(reactive.triggerOf(borrower), TRIGGER, "route mirrored from the vault");
 
         _priceAndRun(1_400 * E6);
         assertEq(vault.ratioBps(borrower), 14_000);
@@ -236,7 +275,7 @@ contract XlmflowTest is Test {
         _setup();
         vm.prank(other);
         vm.expectRevert(abi.encodeWithSelector(AbstractPayer.NotAuthorized.selector, other, address(proxy)));
-        receiver.executeRepay(address(reactive), 1, bytes32(0));
+        receiver.executeRepay(address(reactive), new address[](0), 1, bytes32(0));
     }
 
     function test_ReceiverRejectsWrongInjectedSender() public {
@@ -296,20 +335,23 @@ contract XlmflowTest is Test {
 
     function test_ProtectionDisabledSkipped() public {
         _setup();
+        _priceAndRun(1_300 * E6); // v2 requested while protection is on
         vm.prank(borrower);
         vault.configureProtection(TRIGGER, 120 * E6, false);
-        _priceAndRun(1_300 * E6);
         _expectSkip(2, LendingVault.SkipReason.ProtectionDisabled);
         _deliverNext();
     }
 
+    /// The route lags the vault (RouteUpdated not delivered yet): the vault's own trigger still decides.
     function test_VaultTriggerHasFinalSay() public {
         _setup();
         vm.prank(borrower);
-        vault.configureProtection(1_200 * E6, 120 * E6, true); // vault trigger lower than the route's
+        vault.configureProtection(1_200 * E6, 120 * E6, true); // not relayed: the route still says $1,350
         _priceAndRun(1_300 * E6);
+        assertEq(sys.callbackCount(), 1);
         _expectSkip(2, LendingVault.SkipReason.AboveTrigger);
         _deliverNext();
+        assertEq(_pos().debt, 1_000 * E6);
     }
 
     function test_ReconfigureInvalidatesPendingCallback() public {
@@ -331,8 +373,8 @@ contract XlmflowTest is Test {
         musd.approve(address(vault), type(uint256).max);
         vault.openPosition(1e18, 500 * E6); // reopened at v2
         vault.fundReserve(100 * E6);
-        vault.configureProtection(TRIGGER, 120 * E6, true);
         vm.stopPrank();
+        _configure(borrower, TRIGGER, 120 * E6, true);
         _expectSkip(2, LendingVault.SkipReason.ConfiguredAfterVersion);
         _deliverNext();
         assertEq(_pos().debt, 500 * E6);
@@ -361,8 +403,7 @@ contract XlmflowTest is Test {
 
     function test_LimitCapsRepay() public {
         _setup();
-        vm.prank(borrower);
-        vault.configureProtection(TRIGGER, 40 * E6, true);
+        _configure(borrower, TRIGGER, 40 * E6, true);
         _priceAndRun(1_350 * E6);
         _deliverNext();
         assertEq(_pos().debt, 960 * E6, "gap is 100, limit 40");
@@ -400,11 +441,8 @@ contract XlmflowTest is Test {
 
     function test_DecimalsRoundDown() public {
         _priceAndRun(1_433_333_333); // $1,433.333333, above the route trigger so nothing is requested yet
-        vm.startPrank(borrower);
-        vault.openPosition(1.5e18, 1_000 * E6); // value 2,149.9999995 -> 2,149.999999 (floor)
-        vault.fundReserve(500 * E6);
-        vault.configureProtection(1_400 * E6, 500 * E6, true);
-        vm.stopPrank();
+        _open(borrower, 1.5e18, 1_000 * E6, 500 * E6); // value 2,149.9999995 -> 2,149.999999 (floor)
+        _configure(borrower, 1_400 * E6, 500 * E6, true);
         assertEq(sys.callbackCount(), 0);
         assertEq(vault.collateralValueE6(1.5e18, 1_433_333_333), 2_149_999_999);
         assertEq(vault.ratioBps(borrower), 21_499);
@@ -455,8 +493,8 @@ contract XlmflowTest is Test {
         vault.openPosition(0, 100 * E6);
         vm.expectRevert(abi.encodeWithSelector(LendingVault.RatioTooLow.selector, 15_929));
         vault.openPosition(1e18, 1_130 * E6);
-        vm.expectRevert(abi.encodeWithSelector(LendingVault.InsufficientLiquidity.selector, 20_000 * E6, 10_000 * E6));
-        vault.openPosition(5e18, 20_000 * E6);
+        vm.expectRevert(abi.encodeWithSelector(LendingVault.InsufficientLiquidity.selector, 200_000 * E6, 100_000 * E6));
+        vault.openPosition(5e18, 200_000 * E6);
         vault.openPosition(1e18, 1_125 * E6); // exactly 160%
         vm.expectRevert(LendingVault.PositionAlreadyOpen.selector);
         vault.openPosition(1e18, 1 * E6);
@@ -468,18 +506,226 @@ contract XlmflowTest is Test {
         vault.openPosition(1e18, 100 * E6);
     }
 
-    function test_OracleGuards() public {
-        vm.expectRevert(MockOracle.ZeroPrice.selector);
+    function test_OracleOwnerAndStressBounds() public {
+        vm.expectRevert(PriceOracle.ZeroPrice.selector);
         oracle.setPrice(0);
         vm.prank(other);
         vm.expectRevert();
         oracle.setPrice(1);
-        oracle.setPrice(1);
-        oracle.setPrice(2);
+        oracle.setPrice(1_000 * E6);
+        vm.startPrank(other); // any wallet, within 40% per update
+        oracle.pushPrice(600 * E6);
+        vm.expectRevert(abi.encodeWithSelector(PriceOracle.MoveTooLarge.selector, 600 * E6, 360 * E6 - 1));
+        oracle.pushPrice(360 * E6 - 1);
+        oracle.pushPrice(840 * E6);
+        vm.stopPrank();
         (uint256 p, uint256 v, uint256 t) = oracle.latest();
-        assertEq(p, 2);
-        assertEq(v, 2);
+        assertEq(p, 840 * E6);
+        assertEq(v, 3);
         assertEq(t, block.timestamp);
+    }
+
+    function test_OracleSyncsChainlink() public {
+        vm.prank(other);
+        assertEq(oracle.syncFromFeed(), 1_800 * E6, "8-decimal answer to 6 decimals");
+        feed.set(1_652.27e8, block.timestamp);
+        oracle.syncFromFeed();
+        assertEq(oracle.priceE6(), 1_652_270_000);
+        assertEq(oracle.version(), 2);
+        feed.set(0, block.timestamp);
+        vm.expectRevert(abi.encodeWithSelector(PriceOracle.FeedInvalid.selector, int256(0)));
+        oracle.syncFromFeed();
+        uint256 old = block.timestamp - 1 days - 1;
+        feed.set(1_700e8, old);
+        vm.expectRevert(abi.encodeWithSelector(PriceOracle.FeedStale.selector, old));
+        oracle.syncFromFeed();
+        PriceOracle noFeed = new PriceOracle(address(this), IAggregatorV3(address(0)));
+        vm.expectRevert(PriceOracle.NoFeed.selector);
+        noFeed.syncFromFeed();
+    }
+
+    function test_FaucetCooldown() public {
+        uint256 before = col.balanceOf(other);
+        vm.startPrank(other);
+        col.claim();
+        assertEq(col.balanceOf(other), before + 2e18);
+        vm.expectRevert(abi.encodeWithSelector(TestToken.ClaimTooSoon.selector, block.timestamp + 1 hours));
+        col.claim();
+        vm.warp(block.timestamp + 1 hours);
+        col.claim();
+        musd.claim();
+        vm.stopPrank();
+        assertEq(col.balanceOf(other), before + 4e18);
+        assertEq(musd.balanceOf(other), 3_000 * E6);
+    }
+
+    /* ───────── many borrowers, each with their own trigger ───────── */
+
+    function test_EachBorrowerHasOwnTrigger() public {
+        _setup(); // borrower: $1,350
+        _open(other, 1e18, 1_000 * E6, 150 * E6);
+        _configure(other, 1_500 * E6, 120 * E6, true);
+        assertEq(reactive.routeCount(), 2);
+        assertEq(reactive.triggerOf(other), 1_500 * E6);
+
+        _priceAndRun(1_450 * E6); // v2: only other's trigger is hit
+        assertEq(sys.callbackCount(), 1);
+        address[] memory b = _batchOf(0);
+        assertEq(b.length, 1);
+        assertEq(b[0], other);
+        _deliverNext();
+        assertEq(vault.positionOf(other).debt, 966_666_666, "other back to 150%");
+        assertEq(_pos().debt, 1_000 * E6, "borrower untouched above their trigger");
+
+        _priceAndRun(1_300 * E6); // v3: both, in one callback
+        assertEq(_batchOf(1).length, 2);
+        _deliverNext();
+        assertEq(_pos().debt, 880 * E6, "gap 133.33, limit 120");
+        assertLt(vault.positionOf(other).debt, 966_666_666);
+        _assertBooks();
+    }
+
+    function test_RouteFollowsVaultConfiguration() public {
+        _setup();
+        _configure(borrower, 1_200 * E6, 120 * E6, true);
+        assertEq(reactive.triggerOf(borrower), 1_200 * E6, "trigger changed without a redeploy");
+        _priceAndRun(1_300 * E6);
+        assertEq(sys.callbackCount(), 0, "above the new trigger");
+
+        _configure(borrower, 1_200 * E6, 120 * E6, false);
+        assertEq(reactive.routeCount(), 0, "off: route removed");
+        _priceAndRun(1_100 * E6);
+        assertEq(sys.callbackCount(), 0);
+
+        _configure(borrower, TRIGGER, 120 * E6, true);
+        assertEq(reactive.routeCount(), 1);
+        vm.startPrank(borrower);
+        vault.repay(1_000 * E6);
+        vm.recordLogs();
+        vault.closePosition();
+        vm.stopPrank();
+        _relay(vm.getRecordedLogs());
+        assertEq(reactive.routeCount(), 0, "closed: route removed");
+        assertEq(reactive.triggerOf(borrower), 0);
+    }
+
+    function test_RouteCapRejectsExtraBorrowers() public {
+        for (uint256 i; i < 33; ++i) {
+            address b = address(uint160(0x1000 + i));
+            IReactive.LogRecord memory r;
+            r.chainId = BASE_SEPOLIA;
+            r.contractAddress = address(vault);
+            r.topic0 = uint256(ROUTE_TOPIC);
+            r.topic1 = uint256(uint160(b));
+            r.data = abi.encode(TRIGGER, true);
+            r.opCode = 2;
+            if (i == 32) {
+                vm.expectEmit(true, false, false, true, address(reactive));
+                emit ReactiveRepay.RouteRejected(b, TRIGGER);
+            }
+            _react(r);
+        }
+        assertEq(reactive.routeCount(), 32);
+    }
+
+    function test_ForgedRouteLogIgnored() public {
+        IReactive.LogRecord memory r;
+        r.chainId = BASE_SEPOLIA;
+        r.contractAddress = other; // not the vault
+        r.topic0 = uint256(ROUTE_TOPIC);
+        r.topic1 = uint256(uint160(other));
+        r.data = abi.encode(TRIGGER, true);
+        r.opCode = 2;
+        _react(r);
+        assertEq(reactive.routeCount(), 0);
+    }
+
+    function test_BatchesSplitAtEightAndFitGasLimit() public {
+        _priceAndRun(1_800 * E6);
+        address[] memory bs = new address[](10);
+        for (uint256 i; i < 10; ++i) {
+            bs[i] = makeAddr(string(abi.encodePacked("b", vm.toString(i))));
+            _fund(bs[i]);
+            _open(bs[i], 1e18, 1_000 * E6, 150 * E6);
+            _configure(bs[i], TRIGGER, 120 * E6, true);
+        }
+        _priceAndRun(1_300 * E6);
+        assertEq(sys.callbackCount(), 2);
+        assertEq(_batchOf(0).length, 8);
+        assertEq(_batchOf(1).length, 2);
+        uint256 g = gasleft();
+        assertTrue(_deliverNext());
+        assertLt(g - gasleft(), 1_000_000, "8 repays fit the callback gas limit");
+        assertTrue(_deliverNext());
+        for (uint256 i; i < 10; ++i) assertEq(vault.positionOf(bs[i]).debt, 880 * E6);
+        _assertBooks();
+    }
+
+    /* ───────── liquidation ───────── */
+
+    function test_LiquidationRules() public {
+        _priceAndRun(1_800 * E6);
+        _open(other, 1e18, 1_000 * E6, 50 * E6); // unprotected
+        vm.expectRevert(abi.encodeWithSelector(LendingVault.NotLiquidatable.selector, 18_000));
+        vault.liquidate(other);
+        _priceAndRun(1_150 * E6); // 115%
+        assertTrue(vault.isLiquidatable(other));
+
+        uint256 colBefore = col.balanceOf(other);
+        uint256 musdBefore = musd.balanceOf(other);
+        uint256 liqColBefore = col.balanceOf(liquidator);
+        uint256 liquidityBefore = vault.liquidity();
+        uint256 seized = 913_043_478_260_869_565; // 1,000 × 1.05 / 1,150 mCOL, rounded down
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit LendingVault.Liquidated(other, liquidator, 1_150 * E6, 1_000 * E6, seized, 1e18 - seized, 50 * E6);
+        vm.prank(liquidator);
+        vault.liquidate(other);
+
+        assertEq(col.balanceOf(liquidator), liqColBefore + seized);
+        assertEq(col.balanceOf(other), colBefore + 1e18 - seized, "rest of the collateral back");
+        assertEq(musd.balanceOf(other), musdBefore + 50 * E6, "reserve back");
+        assertFalse(vault.positionOf(other).open);
+        assertEq(vault.liquidity(), liquidityBefore + 1_000 * E6);
+        _assertBooks();
+        vm.expectRevert(LendingVault.NoOpenPosition.selector);
+        vault.liquidate(other);
+    }
+
+    function test_LiquidationNeedsFreshPrice() public {
+        _priceAndRun(1_800 * E6);
+        _open(other, 1e18, 1_000 * E6, 0);
+        _priceAndRun(1_100 * E6);
+        uint256 at = block.timestamp;
+        vm.warp(at + 15 minutes + 1);
+        assertFalse(vault.isLiquidatable(other));
+        vm.prank(liquidator);
+        vm.expectRevert(abi.encodeWithSelector(LendingVault.StalePrice.selector, at));
+        vault.liquidate(other);
+    }
+
+    /// The point of xlmflow: same loan, same crash. The protected one is repaid back to 150% within the loop; the
+    /// unprotected one falls under 120% and is liquidated with a 5% penalty.
+    function test_ProtectedSurvivesUnprotectedIsLiquidated() public {
+        _priceAndRun(1_800 * E6);
+        _open(borrower, 1e18, 1_000 * E6, 300 * E6);
+        _configure(borrower, TRIGGER, 300 * E6, true);
+        _open(other, 1e18, 1_000 * E6, 0);
+
+        _priceAndRun(1_150 * E6); // crash: both at 115%
+        assertTrue(vault.isLiquidatable(borrower), "before the callback lands");
+        _deliverNext();
+        assertEq(_pos().debt, 766_666_666);
+        assertEq(vault.ratioBps(borrower), 15_000);
+        assertFalse(vault.isLiquidatable(borrower), "protected: safe");
+
+        assertTrue(vault.isLiquidatable(other), "unprotected: liquidatable");
+        vm.prank(liquidator);
+        vault.liquidate(other);
+        assertFalse(vault.positionOf(other).open);
+        vm.prank(liquidator);
+        vm.expectRevert(abi.encodeWithSelector(LendingVault.NotLiquidatable.selector, 15_000));
+        vault.liquidate(borrower);
+        _assertBooks();
     }
 
     /// Any price at or under the trigger: the repay never exceeds the gap, the reserve or the limit, and lands at or

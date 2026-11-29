@@ -2,15 +2,17 @@
 pragma solidity 0.8.29;
 
 import { DeployStep } from "./Base.s.sol";
-import { MockOracle } from "../src/MockOracle.sol";
+import { PriceOracle } from "../src/PriceOracle.sol";
 
-/// @notice Operator only: PRICE_E6=1350000000 forge script script/PushPrice.s.sol --broadcast ...
+/// @notice PRICE_E6=1350000000 forge script script/PushPrice.s.sol --broadcast ...  (owner: any price; others: ±40%)
+///         SYNC=1 forge script script/PushPrice.s.sol --broadcast ...                (anyone: copy Chainlink ETH/USD)
 contract PushPrice is DeployStep {
     function run() external {
-        MockOracle oracle = MockOracle(vm.parseJsonAddress(_read("base"), ".oracle"));
-        uint256 price = vm.envUint("PRICE_E6");
+        PriceOracle oracle = PriceOracle(vm.parseJsonAddress(_read("base"), ".oracle"));
         vm.startBroadcast();
-        oracle.setPrice(price);
+        if (vm.envOr("SYNC", false)) oracle.syncFromFeed();
+        else if (msg.sender == oracle.owner()) oracle.setPrice(vm.envUint("PRICE_E6"));
+        else oracle.pushPrice(vm.envUint("PRICE_E6"));
         vm.stopBroadcast();
     }
 }

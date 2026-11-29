@@ -4,7 +4,8 @@ import type { Result, SimState } from "./sim";
 import { E18, E6 } from "./math";
 import { manifest } from "./manifest";
 import { LiveSource } from "./live";
-import { liveActions, setOnMined } from "./liveActions";
+import { liveActions, setFocusSource, setOnMined } from "./liveActions";
+import type { Address } from "viem";
 
 export type Outcome = Result | Promise<Result>;
 
@@ -13,7 +14,11 @@ export const live = manifest ? new LiveSource(manifest) : null;
 if (live) {
   live.start();
   setOnMined(() => live.refreshSoon());
+  setFocusSource(() => live.get().focus);
 }
+/** Testnet only: which loan the pages show (the connected wallet or a demo loan). */
+export const setFocus = (address: Address) => live?.setFocus(address);
+const testnetOnly: Result = { ok: false, message: "This action needs the testnet deployment." };
 const onChainOnly: Result = { ok: false, message: "Scenario controls only exist in the in-browser Local simulation." };
 
 /* One simulation per tab. Runs advance on timers: Lasna reacts 1.4–2.6 s after the price log, the callback lands
@@ -76,7 +81,7 @@ const simActions = {
   openPosition: (colE18: bigint, borrowE6: bigint) => commit((d) => sim.openPosition(d, colE18, borrowE6, now())),
   fundReserve: (a: bigint) => commit((d) => sim.fundReserve(d, a, now())),
   withdrawReserve: (a: bigint) => commit((d) => sim.withdrawReserve(d, a, now())),
-  configureProtection: (maxRepayE6: bigint, enabled: boolean) => commit((d) => sim.configureProtection(d, maxRepayE6, enabled, now())),
+  configureProtection: (_triggerE6: bigint, maxRepayE6: bigint, enabled: boolean) => commit((d) => sim.configureProtection(d, maxRepayE6, enabled, now())),
   repay: (a: bigint) => commit((d) => sim.repay(d, a, now())),
   closePosition: () => commit((d) => sim.closePosition(d, now())),
 };
@@ -85,13 +90,19 @@ export const actions: { [K in keyof typeof simActions]: (...args: Parameters<(ty
   reset: () => Result;
   loadAcceptance: () => Result;
   replay: () => Result;
+  syncPrice: () => Outcome;
+  claimTokens: () => Outcome;
+  liquidate: (borrower: Address) => Outcome;
 } = {
+  syncPrice: () => (live ? liveActions.syncPrice() : testnetOnly),
+  claimTokens: () => (live ? liveActions.claimTokens() : testnetOnly),
+  liquidate: (b) => (live ? liveActions.liquidate(b) : testnetOnly),
   pushPrice: (p) => (live ? liveActions.pushPrice(p) : simActions.pushPrice(p)),
   approve: (t) => (live ? liveActions.approve(t) : simActions.approve(t)),
   openPosition: (c, b) => (live ? liveActions.openPosition(c, b) : simActions.openPosition(c, b)),
   fundReserve: (a) => (live ? liveActions.fundReserve(a) : simActions.fundReserve(a)),
   withdrawReserve: (a) => (live ? liveActions.withdrawReserve(a) : simActions.withdrawReserve(a)),
-  configureProtection: (m, e) => (live ? liveActions.configureProtection(m, e) : simActions.configureProtection(m, e)),
+  configureProtection: (t, m, e) => (live ? liveActions.configureProtection(t, m, e) : simActions.configureProtection(t, m, e)),
   repay: (a) => (live ? liveActions.repay(a) : simActions.repay(a)),
   closePosition: () => (live ? liveActions.closePosition() : simActions.closePosition()),
   reset(): Result {

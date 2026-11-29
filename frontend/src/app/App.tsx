@@ -3,12 +3,12 @@ import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate }
 import { ConnectButton, RainbowKitProvider } from "@rainbow-me/rainbowkit";
 import "@rainbow-me/rainbowkit/styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { WagmiProvider, useSwitchChain } from "wagmi";
+import { WagmiProvider, useAccount, useSwitchChain } from "wagmi";
 import { fmtAgo, fmtPrice, shortHex } from "./lib/format";
-import { contracts, dataMode, manifest } from "./lib/manifest";
+import { dataMode, manifest } from "./lib/manifest";
 import { E6, parseUnits } from "./lib/math";
 import { STATUS_LABEL, isFresh } from "./lib/sim";
-import { actions, useNow, useSim } from "./lib/store";
+import { actions, setFocus, useNow, useSim } from "./lib/store";
 import { BASE_SEPOLIA, rainbowTheme, wagmiConfig } from "./lib/wagmi";
 import { Pill, ToastProvider, useNotify } from "./components/ui";
 import { Backdrop } from "./components/visuals";
@@ -118,6 +118,40 @@ function Profile() {
         );
       }}
     </ConnectButton.Custom>
+  );
+}
+
+/* ───────── Which loan the pages show: your wallet, or one of the two demo loans ───────── */
+function FollowWallet() {
+  const { address } = useAccount();
+  useEffect(() => {
+    if (!manifest) return;
+    setFocus(address ?? manifest.borrower);
+  }, [address]);
+  return null;
+}
+
+function ViewSwitch() {
+  const s = useSim();
+  const { address } = useAccount();
+  if (!manifest || !s.focus) return null;
+  const opts: [string, string][] = [];
+  if (address) opts.push([address, `Your wallet · ${shortHex(address)}`]);
+  opts.push([manifest.borrower, "Demo loan · protected"]);
+  if (manifest.demo?.unprotected) opts.push([manifest.demo.unprotected, "Demo loan · unprotected"]);
+  if (!opts.some(([a]) => a.toLowerCase() === s.focus!.toLowerCase())) opts.push([s.focus, `Loan · ${shortHex(s.focus)}`]);
+  const current = opts.find(([a]) => a.toLowerCase() === s.focus!.toLowerCase())![0];
+  return (
+    <label className="view-switch side__note">
+      <span className="dim">Viewing</span>
+      <select value={current} onChange={(e) => setFocus(e.target.value as `0x${string}`)} aria-label="Loan to view">
+        {opts.map(([a, label]) => (
+          <option key={a} value={a}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -280,11 +314,27 @@ function PushPrice() {
       </button>
       {open && (
         <div className="push__panel" role="dialog" aria-label="Push an oracle price">
-          <p className="push__title">Operator · new oracle price</p>
+          <p className="push__title">New oracle price</p>
           <p className="push__note">
-            Now {fmtPrice(s.oracle.priceE6)} at v{s.oracle.version}. Trigger {fmtPrice(s.routeTriggerE6)}.
-            {manifest && <> Signed by the operator {shortHex(contracts.operator)}.</>}
+            Now {fmtPrice(s.oracle.priceE6)} at v{s.oracle.version}.
+            {manifest ? <> Any wallet can push a stress price, at most ±40% per update, or copy the market price.</> : <> Trigger {fmtPrice(s.routeTriggerE6)}.</>}
           </p>
+          {s.feed && (
+            <div className="push__market">
+              <span>
+                Chainlink ETH/USD <b className="mono">{fmtPrice(s.feed.priceE6)}</b>
+              </span>
+              <button
+                className="btn btn--ghost btn--sm"
+                onClick={() => {
+                  notify(actions.syncPrice());
+                  setOpen(false);
+                }}
+              >
+                Use market price
+              </button>
+            </div>
+          )}
           <label className="field__box" htmlFor="push-price">
             <span className="dim">$</span>
             <input
@@ -298,7 +348,7 @@ function PushPrice() {
             />
           </label>
           <div className="presets">
-            {[1800, 1400, 1350, 1200].map((p) => (
+            {[1800, 1600, 1350, 1150].map((p) => (
               <button key={p} className={`preset ${priceE6 === BigInt(p) * E6 ? "is-on" : ""}`} onClick={() => setPrice(p.toLocaleString("en-US"))}>
                 ${p.toLocaleString("en-US")}
               </button>
@@ -392,6 +442,7 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className={`shell ${open ? "is-open" : ""}`}>
+      <FollowWallet />
       <Backdrop />
       <a className="skip" href="#main">
         Skip to content
@@ -431,6 +482,7 @@ function Shell({ children }: { children: ReactNode }) {
           </ul>
         </nav>
         <ModeNote />
+        <ViewSwitch />
         <Profile />
       </aside>
       <button className="scrim" aria-label="Close menu" tabIndex={open ? 0 : -1} onClick={() => setOpen(false)} />

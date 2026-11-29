@@ -6,8 +6,9 @@ import { shortHex } from "../lib/format";
 import { STATUS_LABEL, type RunStatus } from "../lib/sim";
 import { useSim } from "../lib/store";
 import { Card, PageHead, RunLink, SimTag, StatusChip, TxHash, fmtLatency } from "../components/ui";
+import { LatencyStats, OpenLoans } from "../components/insights";
 
-const FILTERS: (RunStatus | "all")[] = ["all", "above", "waiting", "requested", "repaid", "skipped"];
+const FILTERS: (RunStatus | "all")[] = ["all", "off", "above", "waiting", "requested", "repaid", "skipped"];
 
 export function Activity() {
   const s = useSim();
@@ -26,7 +27,11 @@ export function Activity() {
             Every price, every <em>answer</em>
           </>
         }
-        lead="One row per oracle version: the price log on Base Sepolia, the request on Lasna and the callback back on Base Sepolia, linked by origin tx hash and oracle version."
+        lead={
+          <>
+            One row per oracle version for {s.focus ? <span className="mono">{shortHex(s.focus)}</span> : "this loan"}: the price log on Base Sepolia, the request on Lasna and the callback back on Base Sepolia, linked by origin tx hash and oracle version. Below: every open loan in the vault, and the latency of every loop.
+          </>
+        }
       >
         <SimTag />
       </PageHead>
@@ -40,6 +45,8 @@ export function Activity() {
         </button>
       </div>
 
+      {s.accounts && <OpenLoans />}
+      {s.loops && <LatencyStats />}
       {manifest && <Deployment />}
 
       {tab === "runs" ? (
@@ -133,7 +140,8 @@ export function Activity() {
 function Deployment() {
   const m = manifest!;
   const rows: [string, "base" | "lasna", string][] = [
-    ["MockOracle", "base", m.base.oracle],
+    ["PriceOracle", "base", m.base.oracle],
+    ...(m.base.priceFeed ? ([["Chainlink ETH/USD feed", "base", m.base.priceFeed]] as [string, "base" | "lasna", string][]) : []),
     ["LendingVault", "base", m.base.vault],
     ["RepayReceiver", "base", m.base.receiver],
     ["Callback proxy", "base", m.base.callbackProxy],
@@ -141,8 +149,9 @@ function Deployment() {
     ["mUSD", "base", m.base.musd],
     ["ReactiveRepay", "lasna", m.lasna.reactiveRepay],
     ["System contract", "lasna", m.lasna.systemContract],
-    ["Demo borrower", "base", m.borrower],
-    ["Operator", "base", m.base.operator],
+    ["Demo loan · protected", "base", m.borrower],
+    ...(m.demo?.unprotected ? ([["Demo loan · unprotected", "base", m.demo.unprotected]] as [string, "base" | "lasna", string][]) : []),
+    ["Oracle owner (resets only)", "base", m.base.operator],
   ];
   return (
     <Card title="Contracts and deployment" note={`From the deploy manifest, ${new Date(m.generatedAt).toISOString().slice(0, 10)}`}>

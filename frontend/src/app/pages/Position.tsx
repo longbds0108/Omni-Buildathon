@@ -4,18 +4,20 @@ import { fmtClock, fmtCol, fmtMusd, fmtPct, fmtPrice, fmtUsd } from "../lib/form
 import { collateralValueE6, parseUnits, priceAtRatioE6, ratioBps, BPS, LIQ_BPS, OPEN_MIN_BPS, TARGET_BPS } from "../lib/math";
 import { isFresh } from "../lib/sim";
 import { actions, useNow, useSim } from "../lib/store";
-import { contracts, dataMode } from "../lib/manifest";
+import { dataMode } from "../lib/manifest";
 import { shortHex } from "../lib/format";
 import { Card, Field, PageHead, Pill, RatioMeter, Row, SimTag, Stat, TxHash, useNotify, ratioTone } from "../components/ui";
 
-const POSITION_EVENTS = new Set(["PositionOpened", "Repaid", "AutoRepaid", "PositionClosed", "Approval"]);
+const POSITION_EVENTS = new Set(["PositionOpened", "Repaid", "AutoRepaid", "PositionClosed", "Liquidated", "ReserveFunded", "ReserveWithdrawn", "ProtectionConfigured"]);
 
 export function PositionPage() {
   const s = useSim();
   const p = s.position;
   const value = collateralValueE6(p.collateralE18, s.oracle.priceE6);
   const ratio = ratioBps(value, p.debtE6);
-  const events = s.events.filter((e) => POSITION_EVENTS.has(e.name)).reverse();
+  const focus = (s.focus ?? "").toLowerCase();
+  const events = s.events.filter((e) => POSITION_EVENTS.has(e.name) && (!focus || e.fields.some(([k, v]) => k === "borrower" && v.toLowerCase() === focus))).reverse();
+  const notify = useNotify();
 
   return (
     <>
@@ -25,7 +27,7 @@ export function PositionPage() {
         lead={
           <>
             Collateral goes into the vault, mUSD comes out. Interest is zero. Opening needs at least 160% and a price younger than 15 minutes.
-            {dataMode !== "sim" && <> This demo loan belongs to {shortHex(contracts.borrower)}: connect that wallet to act on it.</>}
+            {dataMode !== "sim" && <> Any wallet can open its own loan: claim test tokens below, approve, open, then set your protection rule.</>}
           </>
         }
       >
@@ -35,7 +37,11 @@ export function PositionPage() {
       {p.open ? <OpenPosition ratio={ratio} value={value} /> : <OpenForm />}
 
       <div className="grid grid--2">
-        <Card title="Wallet" note="Balances of the demo borrower">
+        <Card
+          title="Wallet"
+          note={s.focus ? `Balances of ${shortHex(s.focus)}` : "Balances of the demo borrower"}
+          actions={dataMode !== "sim" && <button className="btn btn--ghost btn--sm" onClick={() => notify(actions.claimTokens())}>Get test tokens</button>}
+        >
           <div className="kvs">
             <Row k="mCOL" v={fmtCol(s.wallet.colE18)} />
             <Row k="mUSD" v={fmtMusd(s.wallet.musdE6)} />
@@ -130,7 +136,9 @@ function OpenPosition({ ratio, value }: { ratio: bigint | null; value: bigint })
           <p className={`big mono big--${ratioTone(ratio)}`}>{fmtPct(ratio)}</p>
           <RatioMeter bps={ratio} />
           <p className="fine">
-            {s.oracle.priceE6 > p.triggerE6 ? (
+            {!p.enabled ? (
+              <>Protection is off: nothing repays this loan if the price falls. Under 120% anyone can liquidate it.</>
+            ) : s.oracle.priceE6 > p.triggerE6 ? (
               <>The price can fall {triggerDistance.toFixed(2)}% before the {fmtPrice(p.triggerE6)} trigger.</>
             ) : (
               <>The price is at or under the {fmtPrice(p.triggerE6)} trigger.</>
@@ -162,7 +170,7 @@ function OpenPosition({ ratio, value }: { ratio: bigint | null; value: bigint })
         <Stat label="Debt" value={fmtMusd(p.debtE6)} sub="mUSD" />
         <Stat label="Reserve" value={fmtMusd(p.reserveE6)} sub="mUSD" tone="brand" />
         <Stat label="Price at 150%" value={targetPrice === null ? "—" : fmtPrice(targetPrice)} sub="repay target" />
-        <Stat label="Simulated liquidation line" value={liqPrice === null ? "—" : fmtPrice(liqPrice)} sub="price at 120%, display only" tone="bad" />
+        <Stat label="Liquidation price" value={liqPrice === null ? "—" : fmtPrice(liqPrice)} sub="under 120% anyone can liquidate" tone="bad" />
       </div>
     </>
   );

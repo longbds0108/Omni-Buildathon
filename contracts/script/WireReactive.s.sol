@@ -5,7 +5,7 @@ import { DeployStep } from "./Base.s.sol";
 import { ReactiveRepay } from "../src/ReactiveRepay.sol";
 
 /// @notice Step 4, Reactive Lasna: set the recipient once, fund reactive gas with depositTo(address) on the system
-///         contract, then register the single subscription.
+///         contract, then register both subscriptions (vault routes, oracle prices).
 contract WireReactive is DeployStep {
     function run() external {
         _requireChain(vm.envOr("LASNA_CHAIN_ID", LASNA));

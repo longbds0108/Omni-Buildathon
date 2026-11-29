@@ -9,8 +9,9 @@ import { fmtCol, fmtMusd, fmtPct, fmtPrice } from "./format";
 import { contracts, type ChainKey } from "./manifest";
 import type { SourceStatus } from "./live";
 
-export type RunStatus = "above" | "waiting" | "requested" | "repaid" | "skipped";
+export type RunStatus = "off" | "above" | "waiting" | "requested" | "repaid" | "skipped";
 export const STATUS_LABEL: Record<RunStatus, string> = {
+  off: "Not protected",
   above: "Above trigger",
   waiting: "Waiting for reaction",
   requested: "Callback requested",
@@ -45,6 +46,8 @@ export interface Run {
   skipReason?: string;
   checks?: Check[];
   pushedAtMs: number;
+  /** Testnet only: the borrowers in the callback batch that carried this run (up to 8). */
+  batch?: string[];
   requestAtMs?: number;
   callbackAtMs?: number;
 }
@@ -78,6 +81,55 @@ export interface SimState {
   nextId: number;
   /** Present when the state comes from deployed contracts rather than the in-browser simulation. */
   source?: SourceStatus;
+  /** Testnet only: the borrower whose loan the pages show (the connected wallet or a demo loan). */
+  focus?: string;
+  /** Testnet only: every open loan in the vault, for liquidations and the protected/unprotected comparison. */
+  accounts?: AccountRow[];
+  liquidations?: Liquidation[];
+  /** Testnet only: every full loop that landed (one per callback transaction), for latency statistics. */
+  loops?: LoopSample[];
+  /** Testnet only: Chainlink ETH/USD, the market price the oracle can sync from. */
+  feed?: { priceE6: bigint; updatedAt: number } | null;
+  /** Testnet only: whether ReactiveRepay on Lasna currently protects the focused borrower. */
+  routeActive?: boolean;
+  routes?: number;
+  oracleOwner?: string;
+}
+
+export interface AccountRow {
+  address: string;
+  open: boolean;
+  collateralE18: bigint;
+  debtE6: bigint;
+  reserveE6: bigint;
+  triggerE6: bigint;
+  maxRepayE6: bigint;
+  enabled: boolean;
+  ratioBps: bigint | null;
+  liquidatable: boolean;
+}
+export interface Liquidation {
+  borrower: string;
+  liquidator: string;
+  priceE6: bigint;
+  debtE6: bigint;
+  seizedE18: bigint;
+  returnedE18: bigint;
+  reserveE6: bigint;
+  tx: Hex;
+  block: number;
+  ts: number;
+}
+export interface LoopSample {
+  version: number;
+  priceE6: bigint;
+  origin: TxRef;
+  request?: TxRef;
+  callback: TxRef;
+  borrowers: number;
+  repaid: number;
+  seconds: number;
+  blocks: number;
 }
 
 export type Result = { ok: true; message: string } | { ok: false; message: string };

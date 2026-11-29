@@ -7,8 +7,8 @@
 #
 # The deployer needs Base Sepolia ETH and Lasna lREACT (send Base Sepolia ETH to the faucet
 # 0x2afaFD298b23b62760711756088F75B7409f5967 with request(address): 1 ETH → 100 lREACT, at most 5 ETH per transaction).
-# Optional: DEMO_BORROWER, RECEIVER_FUNDING_WEI (default 0.01 ether), REACTIVE_FUNDING_WEI (default 1 ether),
-# CALLBACK_GAS_LIMIT (default 600000), LASNA_FLAGS (extra forge flags for Lasna, e.g. --legacy).
+# Optional: DEMO_BORROWER (protected demo, default deployer), DEMO_UNPROTECTED, PRICE_FEED, RECEIVER_FUNDING_WEI (default 0.01 ether), REACTIVE_FUNDING_WEI (default 1 ether),
+# CALLBACK_GAS_LIMIT (default 1000000), LASNA_FLAGS (extra forge flags for Lasna, e.g. --legacy).
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.foundry/bin:$PATH"
@@ -33,4 +33,4 @@ echo "▸ 2/4 Lasna: ReactiveRepay";                      run script/DeployReact
 echo "▸ 3/4 Base Sepolia: RepayReceiver + funding";     run script/DeployReceiver.s.sol "$BASE_SEPOLIA_RPC"
 echo "▸ 4/4 Lasna: wire, fund, subscribe";              run script/WireReactive.s.sol "$LASNA_RPC" "${LASNA_FLAGS:-}"
 node scripts/build-manifest.mjs testnet --publish
-echo "Done. Next: open the demo position (script/DemoPosition.s.sol, as the borrower) or use the dashboard."
+echo "Done. Next: open the demo positions (script/DemoPosition.s.sol, PROTECT=false for the unprotected one) or use the dashboard."

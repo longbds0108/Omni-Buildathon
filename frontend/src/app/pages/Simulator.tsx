@@ -79,7 +79,7 @@ export function Simulator() {
                 <Row k="Reserve after" v={`${fmtMusd(fires ? plan.reserveAfterE6 : base.reserveE6)} mUSD`} />
                 <Row k="Ratio after" v={<span className={`${ratioTone(ratioAfter)}-t`}>{fmtPct(ratioAfter)}</span>} />
               </div>
-              {ratioAfter !== null && ratioAfter < LIQ_BPS && <p className="banner banner--bad">Even after the repay, the position is under the Simulated liquidation line.</p>}
+              {ratioAfter !== null && ratioAfter < LIQ_BPS && <p className="banner banner--bad">Even after the repay, the position is under 120%: anyone could liquidate it.</p>}
             </>
           ) : (
             <p className="dim">Enter a price, for example 1,350.</p>
@@ -88,7 +88,7 @@ export function Simulator() {
       </div>
 
       <div className="grid grid--2">
-        <Card title="Operator · push this price" note="Writes a new oracle version. On Base Sepolia only the oracle operator can do this.">
+        <Card title="Push this price" note="Writes a new oracle version. Any wallet may move the price by at most 40% per update.">
           <p className="big mono">{priceE6 ? fmtPrice(priceE6) : "—"}</p>
           <div className="btn-row">
             <button className="btn btn--primary" disabled={!priceE6} onClick={() => priceE6 && notify(actions.pushPrice(priceE6))}>
@@ -106,14 +106,14 @@ export function Simulator() {
         </Card>
 
         {dataMode !== "sim" ? (
-          <Card title="Acceptance scenario on chain" note="Each step is a real transaction">
+          <Card title="Try it with your own wallet" note="Every step is a real transaction on Base Sepolia">
             <ol className="howto">
-              <li>The operator pushes <b>$1,800</b>. The borrower opens 1 mCOL against 1,000 mUSD, funds 150 mUSD and turns protection on with a 120 mUSD limit.</li>
-              <li>Push <b>$1,400</b>. The ratio drops to 140% and Lasna requests nothing.</li>
-              <li>Push <b>$1,350</b>. Lasna requests a callback and the vault repays 100 mUSD, back to 150%.</li>
+              <li>On <Link to="/position">Position</Link>, click <b>Get test tokens</b> (2 mCOL and 2,000 mUSD), approve mCOL and open 1 mCOL against 1,000 mUSD.</li>
+              <li>On <Link to="/protection">Protection</Link>, set your trigger (for example <b>$1,350</b>), a limit and fund the reserve. ReactiveRepay on Lasna picks the rule up by itself.</li>
+              <li>Push a price at or under your trigger from the top bar (at most 40% per step). Within seconds the vault repays from your reserve, back to 150%.</li>
             </ol>
             <p className="fine">
-              Use the Push price button in the top bar for prices, and Position and Protection for the borrower's steps. Then follow the run in <Link to="/activity">Activity</Link>.
+              Then follow the run in <Link to="/activity">Activity</Link>. Loans without protection that fall under 120% show a Liquidate button there.
             </p>
           </Card>
         ) : (
@@ -165,7 +165,7 @@ function RatioChart({ base, trigger, priceE6 }: { base: typeof DEMO_POSITION; tr
 
   const tx = x(Number(trigger / E6));
   const guides: [bigint, string, string][] = [
-    [LIQ_BPS, "120% Simulated liquidation line", "var(--bad)"],
+    [LIQ_BPS, "120% liquidation line", "var(--bad)"],
     [TARGET_BPS, "150% target", "var(--good)"],
     [OPEN_MIN_BPS, "160% open minimum", "var(--muted)"],
   ];

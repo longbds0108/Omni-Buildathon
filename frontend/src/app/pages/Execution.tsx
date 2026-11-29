@@ -6,6 +6,7 @@ import { collateralValueE6, ratioBps } from "../lib/math";
 import type { Run, TxRef } from "../lib/sim";
 import { useSim } from "../lib/store";
 import { Card, Empty, PageHead, Pill, Row, RunSteps, SimTag, StatusChip, TxHash, latencyOf } from "../components/ui";
+import { LatencyStats } from "../components/insights";
 
 export function Execution() {
   const s = useSim();
@@ -40,6 +41,7 @@ export function Execution() {
       </nav>
 
       {run ? <Detail run={run} /> : <Card><Empty title={`No run for v${version}`} body="Pick a version above." /></Card>}
+      {s.loops && <LatencyStats limit={8} />}
     </>
   );
 }
@@ -50,7 +52,11 @@ function Detail({ run }: { run: Run }) {
   const observed = run.callbackAtMs ? ((run.callbackAtMs - run.pushedAtMs) / 1000).toFixed(2) : null;
   const before = ratioBps(collateralValueE6(run.before.collateralE18, run.priceE6), run.repay?.debtBeforeE6 ?? run.before.debtE6);
   const after = run.repay ? ratioBps(collateralValueE6(run.before.collateralE18, run.priceE6), run.repay.debtAfterE6) : null;
-  const payload = callbackPayload(run.version, run.origin.tx);
+  const payload = callbackPayload(run.version, run.origin.tx, run.batch);
+  const noRequest =
+    run.status === "off"
+      ? `No request. Protection was off for this loan when ${fmtPrice(run.priceE6)} landed.`
+      : `No request. ${fmtPrice(run.priceE6)} is above this loan's ${fmtPrice(run.before.triggerE6 || routeTrigger)} trigger.`;
 
   return (
     <>
@@ -64,7 +70,7 @@ function Detail({ run }: { run: Run }) {
           title="2 · Reactive request"
           chain="lasna"
           at={run.request}
-          empty={run.routeTriggered ? "Waiting for Lasna to react." : `No request. ${fmtPrice(run.priceE6)} is above the ${fmtPrice(routeTrigger)} route trigger.`}
+          empty={run.routeTriggered ? "Waiting for Lasna to react." : noRequest}
           rows={[["Event", "RepayRequested"], ["originTxHash", run.origin.tx], ["oracleVersion", `v${run.version}`]]}
         />
         <TxCard
@@ -104,13 +110,16 @@ function Detail({ run }: { run: Run }) {
           ) : run.status === "skipped" ? (
             <Empty title="Callback ran, debt unchanged" body={<>The callback transaction succeeded, but the vault skipped the repay: {run.skipReason}.</>} />
           ) : (
-            <Empty title="No balance change" body={run.routeTriggered ? "The callback has not landed yet." : `The price stayed above the trigger. Ratio at this price: ${fmtPct(before)}.`} />
+            <Empty title="No balance change" body={run.routeTriggered ? "The callback has not landed yet." : `${run.status === "off" ? "Protection was off." : "The price stayed above the trigger."} Ratio at this price: ${fmtPct(before)}.`} />
           )}
         </Card>
       </div>
 
       <div className="grid grid--2">
-        <Card title="Callback payload" note="executeRepay(address reactiveSender, uint256 oracleVersion, bytes32 originTxHash)">
+        <Card
+          title="Callback payload"
+          note={`executeRepay(address reactiveSender, address[] borrowers, uint256 oracleVersion, bytes32 originTxHash)${run.batch ? ` · batch of ${run.batch.length}` : ""}`}
+        >
           <Calldata label="Encoded on Lasna, sender = address(0)" data={payload.requested} highlight={false} />
           <Calldata label={`Delivered by the proxy, sender = ReactiveRepay`} data={payload.delivered} highlight />
           <div className="kvs">

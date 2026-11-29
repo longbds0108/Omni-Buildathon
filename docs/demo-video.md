@@ -1,44 +1,26 @@
-# Kịch bản video demo (dưới 3 phút)
+# Video demo (2:02)
 
-Video nộp cho Reactive Omni Buildathon, hạng mục **Every Second Counts**. Ban giám khảo đọc tiếng Anh, nên chữ hiện trên màn hình (cột "Chữ trên màn hình") để bằng tiếng Anh. Phần lời đọc có thể bỏ, chỉ cần chèn chữ.
+File: [`media/xlmflow-demo.mp4`](../media/xlmflow-demo.mp4). Quay ngày 29/11/2026 trên bản deploy testnet hiện tại. Mọi giao dịch trong video là giao dịch thật trên Base Sepolia và Reactive Lasna. Chữ trên màn hình bằng tiếng Anh cho ban giám khảo.
 
-## Chuẩn bị trước khi quay
-
-1. Mở dashboard: `http://127.0.0.1:5173/app/` (hoặc link công khai nếu đã có).
-2. Kết nối MetaMask bằng ví `0xF964…6a57` trên mạng **Base Sepolia**. Ví này là operator nên bấm được **Push price**.
-3. Kiểm tra số liệu hiện tại ở trang **Overview**. Sau lần deploy xlmflow (18/11/2026): giá $1,350 (v3), nợ 900 mUSD, reserve 50 mUSD, ngưỡng kích hoạt $1,350, mức giới hạn mỗi lần 120 mUSD.
-4. Mở sẵn 2 tab trình duyệt: Basescan (sepolia.basescan.org) và Reactscan (lasna.reactscan.net).
-5. Phần mềm quay màn hình: trên Mac bấm `Cmd + Shift + 5`, chọn quay toàn màn hình.
-
-### Chọn mức giá cho cảnh chính
-
-Vault chỉ trả nợ khi giá ≤ $1,350 **và** tỷ lệ tài sản thế chấp / nợ thấp hơn 150%. Với nợ 900 mUSD và 1 mCOL:
-
-| Giá đẩy vào | Tỷ lệ | Kết quả |
-|---|---|---|
-| $1,350 | 150% | Reactive vẫn gọi callback, vault **bỏ qua** với lý do `NothingToRepay` (cảnh phụ, cho thấy vault tự kiểm tra) |
-| **$1,300** | 144.4% | Vault **tự trả 33.33 mUSD**, nợ 900 → 866.67, tỷ lệ về đúng 150% (cảnh chính) |
-
-Nếu nợ hoặc reserve đã khác, tính lại: giá cần đẩy < nợ × 1.5 và ≤ $1,350.
-
-## Kịch bản
+## Các cảnh
 
 | Thời gian | Màn hình | Chữ trên màn hình |
 |---|---|---|
-| 0:00–0:15 | Trang chủ xlmflow, cuộn qua sơ đồ | "xlmflow: when the price drops, your loan repays itself. Base Sepolia → Reactive Lasna → Base Sepolia." |
-| 0:15–0:40 | Dashboard, trang **Position**: nợ, reserve, đồng hồ tỷ lệ | "A borrower keeps a repay reserve and sets a trigger price. No bot, no keeper." |
-| 0:40–0:55 | Trang **Protection**: ngưỡng $1,350, giới hạn 120 mUSD | "Protection: trigger $1,350, at most 120 mUSD per callback, target ratio 150%." |
-| 0:55–1:30 | Bấm **Push price** → nhập `1300` → xác nhận trên MetaMask → chờ toast thành công | "The oracle publishes a new price on Base Sepolia." |
-| 1:30–2:00 | Trang **Overview** / **Activity**: lượt chạy mới chuyển sang "Debt repaid", đồng hồ tỷ lệ nhảy về 150% | "Reactive Lasna sees the log and calls back. The vault repays from the reserve." |
-| 2:00–2:30 | Trang **Execution Details** của lượt mới: 3 giao dịch, 10 kiểm tra, độ trễ | "Full loop: origin → Lasna → callback. Latency measured from block timestamps." |
-| 2:30–2:50 | Bấm từng link tx sang Basescan và Reactscan | "Every step is an on-chain transaction." |
-| 2:50–3:00 | Quay lại Overview | "Open source, MIT. github.com/longbds0108/Omni-Buildathon" |
+| 0:00 | Màn hình tiêu đề | "xlmflow · cross-chain Loan Margin flow · Reactive Omni Buildathon · Every Second Counts" |
+| 0:04 | Trang chủ, cuộn xuống | "When the collateral price crashes, xlmflow repays part of the loan from the borrower's own reserve, before anyone can liquidate it." |
+| 0:26 | Overview, thẻ "Same crash, two loans" | "Two identical loans: 1 mCOL against 1,000 mUSD each, priced by Chainlink ETH/USD. Only one turned protection on." |
+| 0:35 | Protection, thẻ Triggers "In sync" | "Each borrower sets their own trigger. ReactiveRepay on Lasna mirrors it from the vault's RouteUpdated event: no redeploy." |
+| 0:42 | Kết nối ví, Push price → $1,150 | "A wallet connects and pushes a crash: $1,652 → $1,150, −30% in one update." |
+| 0:55 | Overview: khoản có bảo vệ về 150%, khoản kia "Liquidatable now" | "…and the protected loan is repaid from its reserve back to 150% within seconds. The unprotected one is still at 115%." |
+| 1:03 | Activity, Open loans → bấm Liquidate | "Under 120% anyone can liquidate: repay the debt, take the collateral plus a 5% bonus." |
+| 1:15 | Overview: "Liquidated at $1,150" | "Same crash, two outcomes: the protected loan keeps all its collateral; the other one lost it to a liquidator." |
+| 1:26 | Execution Details v5 → các kiểm tra → thống kê độ trễ | Ba giao dịch, 10 kiểm tra, độ trễ, thống kê mọi vòng lặp |
+| 1:52 | Trang Docs | "Try it with your own wallet: test tokens, your own trigger, your own crash. github.com/longbds0108/Omni-Buildathon" |
 
-Nếu còn thời gian, chèn cảnh phụ $1,350 trước cảnh chính (khoảng 20 giây) để cho thấy vault từ chối trả khi không cần.
+## Giao dịch trong video
 
-## Sau khi quay
+- Đẩy giá $1,150 (v5): `0xc2eab594f233d6adb3213df4d096937b2557786eb0f65c7ad2d93cb2250a5cb8`
+- Tự trả nợ 233.33 mUSD (callback, 4 block sau): `0x023d869b822912b9662077e90a1397546524e0933558c26ac1e22142a43f69bf`
+- Thanh lý khoản không bảo vệ: `0xcf8d4019974d5e5c021b4a69ddcca8e69dbe10a06f5affdddeb22acf66fc783f`
 
-1. Cắt video dưới 3:00.
-2. Tải lên YouTube (chế độ **Unlisted** là đủ) hoặc Loom.
-3. Gửi link cho Claude để dán vào mục "Demo video" trong README, rồi dán link đó vào form nộp bài trên DoraHacks.
-4. Thêm tx hash của lượt chạy mới vào README nếu muốn có nhiều bằng chứng hơn.
+Video được quay bằng trình duyệt tự động. Ví trong video ký giao dịch bằng keystore của ví demo trên máy; khoá riêng không đi vào trang web.

@@ -204,7 +204,7 @@
             <li class="feature" data-feature="1">
               <span class="feature__num mono">02 / watch</span>
               <h3>Lasna watches the price</h3>
-              <p>A contract on Reactive Lasna reads every price update from Base Sepolia. At $1,350 or lower, it asks for a repay</p>
+              <p>A contract on Reactive Lasna reads every price update from Base Sepolia. At or under each borrower's own trigger, it asks for a repay</p>
               <span class="feature__tags mono">onlySystem · requestCallbackV_1_0</span>
             </li>
             <li class="feature" data-feature="2">
@@ -265,7 +265,7 @@
                 <div class="pv__head"><b>react() on Lasna</b><span class="chip mono"><i></i>onlySystem</span></div>
                 <ul class="checks mono" id="react-checks">
                   <li><span>log chain id</span><span class="dim">84532 · Base Sepolia</span><b>✓</b></li>
-                  <li><span>log emitter</span><span class="dim">MockOracle</span><b>✓</b></li>
+                  <li><span>log emitter</span><span class="dim">PriceOracle</span><b>✓</b></li>
                   <li><span>topic 0</span><span class="dim">PriceUpdated</span><b>✓</b></li>
                   <li><span>price at or below trigger</span><span class="dim">1,350 ≤ 1,350</span><b>✓</b></li>
                   <li><span>version not yet requested</span><span class="dim">v3</span><b>✓</b></li>

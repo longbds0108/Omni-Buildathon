@@ -71,7 +71,7 @@ export function Empty({ title, body, action }: { title: string; body: ReactNode;
 
 /* ───────── Status ───────── */
 
-const STATUS_TONE: Record<RunStatus, string> = { above: "muted", waiting: "warn", requested: "brand", repaid: "ok", skipped: "bad" };
+const STATUS_TONE: Record<RunStatus, string> = { off: "muted", above: "muted", waiting: "warn", requested: "brand", repaid: "ok", skipped: "bad" };
 export function StatusChip({ status }: { status: RunStatus }) {
   return (
     <span className={`pill pill--${STATUS_TONE[status]} ${status === "waiting" || status === "requested" ? "is-live" : ""}`}>
@@ -122,7 +122,7 @@ export const ratioTone = (bps: bigint | null) => (bps === null ? "ok" : bps < LI
 
 export function RatioMeter({ bps, after }: { bps: bigint | null; after?: bigint | null }) {
   const marks: [bigint, string][] = [
-    [LIQ_BPS, "Simulated liquidation line"],
+    [LIQ_BPS, "Liquidation line"],
     [TARGET_BPS, "Target"],
     [OPEN_MIN_BPS, "Open minimum"],
   ];
@@ -139,7 +139,7 @@ export function RatioMeter({ bps, after }: { bps: bigint | null; after?: bigint 
       </div>
       <div className="meter__scale mono">
         <span>100%</span>
-        <span className="meter__liq">120% Simulated liquidation line</span>
+        <span className="meter__liq">120% liquidation line</span>
         <span>200%+</span>
       </div>
     </div>
@@ -157,7 +157,7 @@ export function RunSteps({ run, compact }: { run: Run; compact?: boolean }) {
     { name: "Callback", chain: CHAINS.base.name, state: cbState, hash: run.callback?.tx, c: "base" as ChainKey, ts: run.callback?.ts },
   ];
   const note = (st: string) =>
-    st === "none" ? "no request: price above the route trigger" : st === "wait" ? "waiting…" : st === "idle" ? "not observed yet" : st === "skip" ? "skipped by the vault" : null;
+    st === "none" ? (run.status === "off" ? "no request: protection was off" : "no request: price above the trigger") : st === "wait" ? "waiting…" : st === "idle" ? "not observed yet" : st === "skip" ? "skipped by the vault" : null;
   return (
     <ol className={`steps ${compact ? "steps--compact" : ""}`}>
       {steps.map((s) => (

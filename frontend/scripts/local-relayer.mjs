@@ -23,7 +23,10 @@ const pubB = createPublicClient({ chain: lasna, transport: http() });
 const walA = createWalletClient({ account, chain: base, transport: http() });
 const walB = createWalletClient({ account, chain: lasna, transport: http() });
 
-const priceUpdated = parseAbiItem("event PriceUpdated(uint256 indexed version, uint256 priceE6, uint256 updatedAt)");
+const subscribed = parseAbi([
+  "event PriceUpdated(uint256 indexed version, uint256 priceE6, uint256 updatedAt)",
+  "event RouteUpdated(address indexed borrower, uint256 triggerPriceE6, bool active)",
+]);
 const callbackRequested = parseAbiItem(
   "event CallbackRequested(address indexed sender, uint256 indexed chainId, address indexed recipient, uint64 gasLimit, bytes payload)",
 );
@@ -35,13 +38,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let nextA = (await pubA.getBlockNumber()) + 1n;
 let nextB = (await pubB.getBlockNumber()) + 1n;
-console.log(`relaying: oracle ${manifest.base.oracle} → ReactiveRepay ${manifest.lasna.reactiveRepay} → receiver ${manifest.base.receiver}`);
+console.log(`relaying: oracle ${manifest.base.oracle} + vault routes → ReactiveRepay ${manifest.lasna.reactiveRepay} → receiver ${manifest.base.receiver}`);
 
 for (;;) {
   try {
     const headA = await pubA.getBlockNumber();
     if (headA >= nextA) {
-      const logs = await pubA.getLogs({ address: manifest.base.oracle, event: priceUpdated, fromBlock: nextA, toBlock: headA });
+      const logs = await pubA.getLogs({ address: [manifest.base.oracle, manifest.base.vault], events: subscribed, fromBlock: nextA, toBlock: headA });
       nextA = headA + 1n;
       for (const l of logs) {
         await sleep(1200);
@@ -49,9 +52,9 @@ for (;;) {
           chainId: BigInt(manifest.base.chainId),
           contractAddress: l.address,
           topic0: BigInt(l.topics[0]),
-          topic1: BigInt(l.topics[1]),
-          topic2: 0n,
-          topic3: 0n,
+          topic1: l.topics[1] ? BigInt(l.topics[1]) : 0n,
+          topic2: l.topics[2] ? BigInt(l.topics[2]) : 0n,
+          topic3: l.topics[3] ? BigInt(l.topics[3]) : 0n,
           data: l.data,
           blockNumber: l.blockNumber,
           opCode: BigInt(l.topics.length),
@@ -66,7 +69,11 @@ for (;;) {
           args: [manifest.lasna.reactiveRepay, record],
         });
         await pubB.waitForTransactionReceipt({ hash });
-        console.log(`v${l.args.version} $${Number(l.args.priceE6) / 1e6} → react() ${hash.slice(0, 10)}`);
+        const what =
+          l.eventName === "PriceUpdated"
+            ? `v${l.args.version} $${Number(l.args.priceE6) / 1e6}`
+            : `route ${l.args.borrower.slice(0, 8)} ${l.args.active ? "$" + Number(l.args.triggerPriceE6) / 1e6 : "off"}`;
+        console.log(`${what} → react() ${hash.slice(0, 10)}`);
       }
     }
     const headB = await pubB.getBlockNumber();

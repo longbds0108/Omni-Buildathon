@@ -5,11 +5,14 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
 import { Math } from "@openzeppelin/contracts/utils/math/Math.sol";
-import { MockOracle } from "./MockOracle.sol";
+import { PriceOracle } from "./PriceOracle.sol";
 
-/// @title Simulated collateralized loan with a borrower-funded repay reserve.
-/// @notice Zero interest, one collateral token, one stablecoin (mUSD). There is no liquidation: the 120% line is for
-///         display only. A registered receiver may call `autoRepay`, which pays debt from the borrower's reserve.
+/// @title Collateralized loan with a borrower-funded repay reserve and real liquidation.
+/// @notice Zero interest, one collateral token, one stablecoin (mUSD). Under 120% anyone may liquidate a position:
+///         they repay the whole debt and take collateral worth the debt plus a 5% bonus. A registered receiver may
+///         call `autoRepay`, which pays debt from the borrower's reserve first, back to 150%, before that happens.
+///         Every change to a borrower's protection emits `RouteUpdated`, which the reactive contract on Lasna mirrors,
+///         so each borrower picks their own trigger without a new deployment.
 /// @dev Lendable liquidity and borrower reserves are booked separately. The vault's mUSD balance always equals
 ///      `liquidity + totalReserves` (outstanding debt is mUSD that left the vault).
 contract LendingVault is Ownable {
@@ -18,7 +21,8 @@ contract LendingVault is Ownable {
     uint256 public constant BPS = 10_000;
     uint256 public constant OPEN_MIN_BPS = 16_000; // 160% to open
     uint256 public constant TARGET_BPS = 15_000; // a repay restores 150%
-    uint256 public constant LIQUIDATION_BPS = 12_000; // Simulated liquidation line, display only
+    uint256 public constant LIQUIDATION_BPS = 12_000; // under 120% anyone may liquidate
+    uint256 public constant LIQUIDATION_BONUS_BPS = 500; // liquidator receives debt value + 5% in collateral
     uint256 public constant PRICE_FRESHNESS = 15 minutes;
 
     enum SkipReason {
@@ -46,7 +50,7 @@ contract LendingVault is Ownable {
 
     IERC20 public immutable collateralToken;
     IERC20 public immutable musd;
-    MockOracle public immutable oracle;
+    PriceOracle public immutable oracle;
 
     address public receiver;
     uint256 public liquidity;
@@ -64,7 +68,18 @@ contract LendingVault is Ownable {
     event ProtectionConfigured(
         address indexed borrower, uint256 triggerPriceE6, uint256 maxRepayAmount, bool enabled, uint256 configVersion
     );
+    /// @notice What the reactive contract mirrors: `active` with a trigger, or inactive (off, closed, liquidated).
+    event RouteUpdated(address indexed borrower, uint256 triggerPriceE6, bool active);
     event Repaid(address indexed borrower, uint256 amount, uint256 debt);
+    event Liquidated(
+        address indexed borrower,
+        address indexed liquidator,
+        uint256 priceE6,
+        uint256 debtRepaid,
+        uint256 collateralSeized,
+        uint256 collateralReturned,
+        uint256 reserveReturned
+    );
     event AutoRepaid(
         address indexed borrower,
         bytes32 indexed originTxHash,
@@ -93,8 +108,9 @@ contract LendingVault is Ownable {
     error AmountExceedsDebt(uint256 amount, uint256 debt);
     error DebtOutstanding(uint256 debt);
     error InvalidConfiguration();
+    error NotLiquidatable(uint256 ratioBps);
 
-    constructor(IERC20 collateralToken_, IERC20 musd_, MockOracle oracle_, address owner_) Ownable(owner_) {
+    constructor(IERC20 collateralToken_, IERC20 musd_, PriceOracle oracle_, address owner_) Ownable(owner_) {
         collateralToken = collateralToken_;
         musd = musd_;
         oracle = oracle_;
@@ -171,6 +187,7 @@ contract LendingVault is Ownable {
         p.enabled = enabled_;
         p.configVersion = Math.max(p.configVersion, oracle.version());
         emit ProtectionConfigured(msg.sender, triggerPriceE6_, maxRepayAmount_, enabled_, p.configVersion);
+        emit RouteUpdated(msg.sender, triggerPriceE6_, enabled_);
     }
 
     function repay(uint256 amount_) external {
@@ -198,6 +215,38 @@ contract LendingVault is Ownable {
         collateralToken.safeTransfer(msg.sender, collateral);
         if (reserve > 0) musd.safeTransfer(msg.sender, reserve);
         emit PositionClosed(msg.sender, collateral, reserve);
+        emit RouteUpdated(msg.sender, 0, false);
+    }
+
+    /* ───────── Liquidation ───────── */
+
+    /// @notice Under 120% at a fresh price, anyone may repay the whole debt and take collateral worth the debt plus
+    ///         5%, capped at all of it. The rest of the collateral and the whole reserve go back to the borrower.
+    function liquidate(address borrower_) external {
+        Position storage p = _positions[borrower_];
+        if (!p.open || p.debt == 0) revert NoOpenPosition();
+        (uint256 priceE6, uint256 version, uint256 updatedAt) = oracle.latest();
+        if (block.timestamp > updatedAt + PRICE_FRESHNESS) revert StalePrice(updatedAt);
+        uint256 ratio = Math.mulDiv(collateralValueE6(p.collateral, priceE6), BPS, p.debt);
+        if (ratio >= LIQUIDATION_BPS) revert NotLiquidatable(ratio);
+
+        uint256 debt = p.debt;
+        uint256 collateral = p.collateral;
+        uint256 reserve = p.reserve;
+        uint256 seized = Math.min(collateral, Math.mulDiv(debt * (BPS + LIQUIDATION_BONUS_BPS), 1e18, priceE6 * BPS));
+        uint256 returned = collateral - seized;
+        uint256 configVersion = Math.max(p.configVersion, version);
+        delete _positions[borrower_];
+        _positions[borrower_].configVersion = configVersion;
+        totalReserves -= reserve;
+        liquidity += debt;
+
+        musd.safeTransferFrom(msg.sender, address(this), debt);
+        collateralToken.safeTransfer(msg.sender, seized);
+        if (returned > 0) collateralToken.safeTransfer(borrower_, returned);
+        if (reserve > 0) musd.safeTransfer(borrower_, reserve);
+        emit Liquidated(borrower_, msg.sender, priceE6, debt, seized, returned, reserve);
+        emit RouteUpdated(borrower_, 0, false);
     }
 
     /* ───────── Callback path ───────── */
@@ -272,6 +321,15 @@ contract LendingVault is Ownable {
 
     function collateralValueE6(uint256 collateralAmount_, uint256 priceE6_) public pure returns (uint256) {
         return Math.mulDiv(collateralAmount_, priceE6_, 1e18);
+    }
+
+    /// @notice True when `liquidate` would succeed now.
+    function isLiquidatable(address borrower_) external view returns (bool) {
+        Position storage p = _positions[borrower_];
+        if (!p.open || p.debt == 0) return false;
+        (uint256 priceE6, , uint256 updatedAt) = oracle.latest();
+        if (block.timestamp > updatedAt + PRICE_FRESHNESS) return false;
+        return Math.mulDiv(collateralValueE6(p.collateral, priceE6), BPS, p.debt) < LIQUIDATION_BPS;
     }
 
     /// @return ratioBps_ Collateral ratio in basis points at the latest price, or type(uint256).max with no debt.

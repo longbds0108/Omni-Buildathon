@@ -1,18 +1,19 @@
 {
   "network": "testnet",
-  "generatedAt": "2026-11-18T07:31:32.276Z",
+  "generatedAt": "2026-11-29T14:11:23.590Z",
   "base": {
     "rpc": "https://base-sepolia-rpc.publicnode.com",
     "explorer": "https://sepolia.basescan.org",
     "name": "Base Sepolia",
     "chainId": 84532,
-    "deployBlock": 60325502,
+    "deployBlock": 65197421,
     "operator": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
-    "collateral": "0x82138701634719DD1cBB5129475022977C6B67f2",
-    "musd": "0x0618D548B16F837e6d1b45A5854C40ce50B585EE",
-    "oracle": "0xf895f707D4a4b945032cfA7ecd6BBD2f439d828a",
-    "vault": "0xA1B5bccdaDcD51201D18D7F03d8C7AF630d25332",
-    "receiver": "0x849DeeF3144fbB31cB894855078cD4EC4F95eb41",
+    "collateral": "0x0986489B8d112dC60FCb7be051d383E4d036Ac7f",
+    "musd": "0x882885B55f8Dc00d627d21C4b31419aE32dCfD97",
+    "oracle": "0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC",
+    "priceFeed": "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1",
+    "vault": "0xd5ABd5780E7340ECACCbEE0D34bE9c8a9e2aCd28",
+    "receiver": "0x0cC583c6C2A5Fb0927F8434bC3b3Bd1c0dFe11c1",
     "callbackProxy": "0x476F44b11F5C942c58f4c8E3d0300E5710743585"
   },
   "lasna": {
@@ -20,119 +21,135 @@
     "explorer": "https://lasna.reactscan.net",
     "name": "Reactive Lasna",
     "chainId": 5318007,
-    "deployBlock": 8634999,
-    "reactiveRepay": "0x428ce88602cAa7bC05509607d825751dB3462462",
+    "deployBlock": 9541299,
+    "reactiveRepay": "0xc05A1f041a42FFa96FC24a3aeBc576b1157aA7F6",
     "systemContract": "0x8888888888888888888888888888888888888888"
   },
   "borrower": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+  "demo": {
+    "protected": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57",
+    "unprotected": "0x7a7029FfC5C29Dd41FEa7b03d8BBfaCB844caF2D"
+  },
   "triggerPriceE6": "1350000000",
-  "callbackGasLimit": 600000,
+  "callbackGasLimit": 1000000,
   "funding": {
-    "receiverWei": "5000000000000000",
-    "reactiveWei": "500000000000000000"
+    "receiverWei": "3000000000000000",
+    "reactiveWei": "850000000000000000"
   },
   "transactions": [
     {
       "chain": "base",
       "label": "Deploy TestToken",
-      "hash": "0x99ce48412663a810004c98d69b363acabea44ecb692bc5385b7a984200037eba",
-      "block": 60325614
+      "hash": "0xa9636165e03d5c972839aebf86592a26e8db6f0998f59f1f2a8dec4dec4ef89a",
+      "block": 65197538
     },
     {
       "chain": "base",
       "label": "Deploy TestToken",
-      "hash": "0x7977d68113883b852892f20248e33e0b241d370f38af9bf5c20912a7c047effc",
-      "block": 60325621
+      "hash": "0xd1d0f1a6fd47bf61ab467e9c78cb8b8096a4e61bbe2f678dfec4bd4243ff0a5d",
+      "block": 65197544
     },
     {
       "chain": "base",
-      "label": "Deploy MockOracle",
-      "hash": "0x8dffd8aaaad24c36b9913352905146ab32dde1e511a1488c0efb05b8ceb9cfcd",
-      "block": 60325627
+      "label": "Deploy PriceOracle",
+      "hash": "0x72acd98d750d058cdaa8be53153e3d61777a45045636bb0695aa16a4e8e57e66",
+      "block": 65197550
     },
     {
       "chain": "base",
       "label": "Deploy LendingVault",
-      "hash": "0xd4633501d4e6506c3cb6bcd91cb7d6a3123a9a71ebfd5536327fb76c7fdf7ffd",
-      "block": 60325634
+      "hash": "0xa81806c5548c71adb25a6d0ef81ea2c5fe0ba8a5578f24238fceae4b3ccd448b",
+      "block": 65197559
     },
     {
       "chain": "base",
       "label": "mUSD · mint",
-      "hash": "0x3a1bcf67ca25f2a3e6c52f9e095df6c886475183453edf95010cc58ac2d5e38e",
-      "block": 60325640
+      "hash": "0x7eade805c54b858e99b5efec39bc4db893a92b44f3c8ddfa8306c93d76e58f29",
+      "block": 65197566
     },
     {
       "chain": "base",
       "label": "mUSD · approve",
-      "hash": "0x522b9127c5c371480d0808f39ddf9d9a6b64aa1810fe08a941ceb645bf5b907f",
-      "block": 60325647
+      "hash": "0x01934aeabe97ab38d89c501dc17d2fa9ac444631c8a69794a72db582e224784b",
+      "block": 65197572
     },
     {
       "chain": "base",
       "label": "LendingVault · seedLiquidity",
-      "hash": "0x1ad8fa7171afcf37924c3335d960cebde188ebe298f6ce8153d37a1fb935100a",
-      "block": 60325653
+      "hash": "0x62be0124875416bbbbc3c8145840ccad53d4c5c8b3ca4caf16dd0ebaae8749b7",
+      "block": 65197579
     },
     {
       "chain": "base",
       "label": "mCOL · mint",
-      "hash": "0x76003bcbcba9aa8047de48d6540d0bea34240a68b88406a9299efb97742df93d",
-      "block": 60325660
+      "hash": "0xadf44128dd840bc6e9a4dc63078cdb31f68881ce648e658c87a76df674bdbdbc",
+      "block": 65197586
     },
     {
       "chain": "base",
       "label": "mUSD · mint",
-      "hash": "0xf479da2480215d436ac9f90e6ccbb727ecc0d9ab8f87926aa26cfba0cacb8c05",
-      "block": 60325666
+      "hash": "0xc466372fc80516682c3db1f9aeb6c1711291ab41f6cd30d340cba84a18d3e589",
+      "block": 65197593
     },
     {
       "chain": "base",
-      "label": "MockOracle · setPrice",
-      "hash": "0x8114bf1b9b8aa11bcf5effc175ee53e296933be7319fa37983ff429f32e92924",
-      "block": 60325673
+      "label": "mCOL · mint",
+      "hash": "0x96aa3cc92825bda3ce5471030fcd30ec51a8eb9e8a433c413156b3810a3e689c",
+      "block": 65197599
+    },
+    {
+      "chain": "base",
+      "label": "mUSD · mint",
+      "hash": "0x291a243d4efa4f8357c239cb86b5322c05e152d601f81586940b64d13c9a45af",
+      "block": 65197606
+    },
+    {
+      "chain": "base",
+      "label": "PriceOracle · syncFromFeed",
+      "hash": "0xc37e2ac150d6c21ae7c2178b494141f96cfa5ed1053f86f29cc0046747d47b6b",
+      "block": 65197613
     },
     {
       "chain": "lasna",
       "label": "Deploy ReactiveRepay",
-      "hash": "0xf622589cdff3f0c26487d2a36fb5133811dcc31a9f7c38a0a3e259c3134e9ea7",
-      "block": 8635020
+      "hash": "0x22c7792f22090cab11a76599074cfcc1466c4d19d8169d24ed876979242f72ef",
+      "block": 9541322
     },
     {
       "chain": "base",
       "label": "Deploy RepayReceiver",
-      "hash": "0x3c5cfd69a0709e3383fb427cefe204aae549d39fb19cfceefadad0ad83c9a30d",
-      "block": 60325941
+      "hash": "0xe9024fd8068d50950e860f74f7ed452809cb5feb1b761d71b0970e48fe8c47f3",
+      "block": 65197887
     },
     {
       "chain": "base",
       "label": "LendingVault · setReceiver",
-      "hash": "0x88d3d158b6dfdae54e6029347b29df6a563943238c4f13ef70b5c1df94219c3a",
-      "block": 60325948
+      "hash": "0x8a466f92c26368d237b66568ed94dff748059455879e58120a5f030de8124076",
+      "block": 65197894
     },
     {
       "chain": "base",
       "label": "Callback proxy · depositTo",
-      "hash": "0xbed7989e1b3c8b1ce88d9be70dc5254bc2fa5f0a5bc54f50cb73f37d36199fe5",
-      "block": 60325955
+      "hash": "0x6ee56a247e85ef8e07068a5fa071bdd4a9e8862810347989396676323d2ed553",
+      "block": 65197902
     },
     {
       "chain": "lasna",
       "label": "ReactiveRepay · setRecipient",
-      "hash": "0x9db44ff4b5c1ac802288ad69df508cf9bed4ee88fb5adb5a4effc4be86b2f91b",
-      "block": 8635075
+      "hash": "0x9558c296e6f82aed86c07849ea605a89fae6adc542b3d7c7ae8dbad9df81e363",
+      "block": 9541374
     },
     {
       "chain": "lasna",
       "label": "System contract · depositTo",
-      "hash": "0xa6aa563c20f0c1301a4a4ce7ba375b63e5a9ccce81686c8ceefb3a109fd8839c",
-      "block": 8635077
+      "hash": "0x65d7ff01731c8242aad331f8424db4d8e818d78389cfeb839f48a1f73081a062",
+      "block": 9541376
     },
     {
       "chain": "lasna",
       "label": "ReactiveRepay · subscribe",
-      "hash": "0xa50dcd5e9af6bc65a080e0d7b749cd9186791b1a634eaf7779c89d652f015d6d",
-      "block": 8635079
+      "hash": "0x37c9f485af5c7411f6e4c8d7278f5ae5597150a2d2a780b1bb08dd3aab2b860f",
+      "block": 9541378
     }
   ]
 }
