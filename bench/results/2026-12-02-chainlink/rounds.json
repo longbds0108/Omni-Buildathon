@@ -1,0 +1,234 @@
+{
+  "started": "2026-12-02T13:46:32.753Z",
+  "finished": "2026-12-02T14:05:15.581Z",
+  "market": "1677009700",
+  "trigger": "1844710670",
+  "debt": "1157000000",
+  "aggregator": "0xa24A68DD788e1D7eb4CA517765CFb2b7e217e7a3",
+  "proxy": "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1",
+  "deployment": {
+    "vault": "0x45e4CeaF5CC516d8323C87fBbE240603C1f91aEf",
+    "reactiveRepay": "0x1E6C541c6d12636D705FF06BaA0e9b0889bEa2a4",
+    "receiver": "0xd2AB347fF5D44340A589bedC32e097790c940402",
+    "aave": {
+      "aaveOracle": "0x943b0dE18d4abf4eF02A85912F8fc07684C141dF",
+      "baseDeployBlock": 66484608,
+      "lasnaDeployBlock": 9778438,
+      "oracle": "0x47996ddc08aE7438F5c29a99f7f184FB7FEb30c8",
+      "pool": "0x8bAB6d1b75f19e9eD9fCe8b9BD338844fF79aE27",
+      "protector": "0xdf90F065B5470B6e8A216C1E9A12e24507Fba3f1",
+      "reactiveRepay": "0x54B47e68e7F83ceD725bCef05245E9152601DdE4",
+      "receiver": "0x9163bb6F5303e3d4F71b00aDEa2ec428E35ef367",
+      "usdc": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+      "usdcVariableDebt": "0xFB3e85601b7fEb3691bbb8779Ef0E1069E347204"
+    }
+  },
+  "vaultBorrower": "0x70Ff4d703591239820dE3894FBCA1509712B8C66",
+  "aaveBorrower": "0x6bf3015163467530b825e1167D63058c78C3e9Dc",
+  "rounds": [
+    {
+      "aggregatorRound": "299735",
+      "proxyRoundId": "18446744073709851351",
+      "priceE6": "1678530000",
+      "origin": {
+        "tx": "0x976efe96997c8e56d32bed2d5abf81bd322d6355975bcc9ed8301052b9880696",
+        "block": 66490396,
+        "ts": 1796219948,
+        "from": "0xc1d68a4ded669248b5198a2f8959d9577a83a2c6",
+        "link": "https://sepolia.basescan.org/tx/0x976efe96997c8e56d32bed2d5abf81bd322d6355975bcc9ed8301052b9880696"
+      },
+      "vault": {
+        "borrower": "0x70Ff4d703591239820dE3894FBCA1509712B8C66",
+        "request": {
+          "tx": "0x9149ff1de61e27ea68d4101f2903f48bb2ec13dae23e12efabee7d32c00a0b27",
+          "block": 9779471,
+          "link": "https://lasna.reactscan.net/tx/0x9149ff1de61e27ea68d4101f2903f48bb2ec13dae23e12efabee7d32c00a0b27"
+        },
+        "callback": {
+          "tx": "0x2b0143d59706a441340063c3e111c9ef886dc1b1600e8ae52076f118a2bc30ef",
+          "block": 66490403,
+          "ts": 1796219949,
+          "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+          "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+          "link": "https://sepolia.basescan.org/tx/0x2b0143d59706a441340063c3e111c9ef886dc1b1600e8ae52076f118a2bc30ef",
+          "blocks": 7,
+          "seconds": 1
+        },
+        "outcome": "repaid",
+        "amount": "37980000",
+        "debt": [
+          "1157000000",
+          "1119020000"
+        ],
+        "reserve": [
+          "300000000",
+          "262020000"
+        ]
+      },
+      "aave": {
+        "borrower": "0x6bf3015163467530b825e1167D63058c78C3e9Dc",
+        "request": {
+          "tx": "0x6e2b8d7bce482c9732019182903dd78419bc5435268b3ed6c0fdbbed61b96439",
+          "block": 9779471,
+          "link": "https://lasna.reactscan.net/tx/0x6e2b8d7bce482c9732019182903dd78419bc5435268b3ed6c0fdbbed61b96439"
+        },
+        "callback": {
+          "tx": "0x002e70a48f8fdd89af25fef635b3fa49ac398a821aa89923824df4327a3d6eaf",
+          "block": 66490405,
+          "ts": 1796219949,
+          "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+          "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+          "link": "https://sepolia.basescan.org/tx/0x002e70a48f8fdd89af25fef635b3fa49ac398a821aa89923824df4327a3d6eaf",
+          "blocks": 9,
+          "seconds": 1
+        },
+        "outcome": "repaid",
+        "amount": "436094",
+        "debt": [
+          "3290105",
+          "2854012"
+        ],
+        "healthFactor": [
+          "1301179407481892432",
+          "1499999605751562542"
+        ]
+      }
+    },
+    {
+      "aggregatorRound": "299736",
+      "proxyRoundId": "18446744073709851352",
+      "priceE6": "1675780000",
+      "origin": {
+        "tx": "0x12e36f153f4c6fde8a904f6bbc1919302b57efdc60968b7e03713dc0acb6390c",
+        "block": 66491496,
+        "ts": 1796220168,
+        "from": "0xc1d68a4ded669248b5198a2f8959d9577a83a2c6",
+        "link": "https://sepolia.basescan.org/tx/0x12e36f153f4c6fde8a904f6bbc1919302b57efdc60968b7e03713dc0acb6390c"
+      },
+      "vault": {
+        "borrower": "0x70Ff4d703591239820dE3894FBCA1509712B8C66",
+        "request": {
+          "tx": "0xfba9c446b38f08cbc38bd554a90d39ea98410becbc54f72b4f763cb6dd37ab86",
+          "block": 9779676,
+          "link": "https://lasna.reactscan.net/tx/0xfba9c446b38f08cbc38bd554a90d39ea98410becbc54f72b4f763cb6dd37ab86"
+        },
+        "callback": {
+          "tx": "0x6b8718b8b233a26e165da9bc311eea1562a6c3408915f0ae73c3b47a7d1b80ec",
+          "block": 66491503,
+          "ts": 1796220169,
+          "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+          "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+          "link": "https://sepolia.basescan.org/tx/0x6b8718b8b233a26e165da9bc311eea1562a6c3408915f0ae73c3b47a7d1b80ec",
+          "blocks": 7,
+          "seconds": 1
+        },
+        "outcome": "repaid",
+        "amount": "1833334",
+        "debt": [
+          "1119020000",
+          "1117186666"
+        ],
+        "reserve": [
+          "262020000",
+          "260186666"
+        ]
+      },
+      "aave": {
+        "borrower": "0x6bf3015163467530b825e1167D63058c78C3e9Dc",
+        "request": {
+          "tx": "0x9068ad53157e8d1bb699303cd505a4bb30cd2fe389dbf94b1ade5ae2e9befeff",
+          "block": 9779676,
+          "link": "https://lasna.reactscan.net/tx/0x9068ad53157e8d1bb699303cd505a4bb30cd2fe389dbf94b1ade5ae2e9befeff"
+        },
+        "callback": {
+          "tx": "0x17b6d5cd74fd7fcfaa5326818ee61e4e747189e715913ad158096e9e9a69f2a2",
+          "block": 66491504,
+          "ts": 1796220169,
+          "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+          "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+          "link": "https://sepolia.basescan.org/tx/0x17b6d5cd74fd7fcfaa5326818ee61e4e747189e715913ad158096e9e9a69f2a2",
+          "blocks": 8,
+          "seconds": 1
+        },
+        "outcome": "repaid",
+        "amount": "4677",
+        "debt": [
+          "2854012",
+          "2849336"
+        ],
+        "healthFactor": [
+          "1497542323402063335",
+          "1499999915580132068"
+        ]
+      }
+    },
+    {
+      "aggregatorRound": "299737",
+      "proxyRoundId": "18446744073709851353",
+      "priceE6": "1673080000",
+      "origin": {
+        "tx": "0x13e2243eab481efb9947096831e3771b897a3b75acafe2ea2374883ba6ac664e",
+        "block": 66492101,
+        "ts": 1796220289,
+        "from": "0xc1d68a4ded669248b5198a2f8959d9577a83a2c6",
+        "link": "https://sepolia.basescan.org/tx/0x13e2243eab481efb9947096831e3771b897a3b75acafe2ea2374883ba6ac664e"
+      },
+      "vault": {
+        "borrower": "0x70Ff4d703591239820dE3894FBCA1509712B8C66",
+        "request": {
+          "tx": "0xb9bcf56ea60286d3c2bd55a1ae0d9e9378120ac5a9ee5cfc818d474c5d13abbe",
+          "block": 9779788,
+          "link": "https://lasna.reactscan.net/tx/0xb9bcf56ea60286d3c2bd55a1ae0d9e9378120ac5a9ee5cfc818d474c5d13abbe"
+        },
+        "callback": {
+          "tx": "0xfc515034b3ac3fea4455e5a46dc3c640f216fd611b653ac2485b36f421ea22ea",
+          "block": 66492106,
+          "ts": 1796220290,
+          "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+          "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+          "link": "https://sepolia.basescan.org/tx/0xfc515034b3ac3fea4455e5a46dc3c640f216fd611b653ac2485b36f421ea22ea",
+          "blocks": 5,
+          "seconds": 1
+        },
+        "outcome": "repaid",
+        "amount": "1800000",
+        "debt": [
+          "1117186666",
+          "1115386666"
+        ],
+        "reserve": [
+          "260186666",
+          "258386666"
+        ]
+      },
+      "aave": {
+        "borrower": "0x6bf3015163467530b825e1167D63058c78C3e9Dc",
+        "request": {
+          "tx": "0x8dd68a624ef6f798d8395ef775c6227c2955f58905021acb9ba16f0b90c56f3e",
+          "block": 9779788,
+          "link": "https://lasna.reactscan.net/tx/0x8dd68a624ef6f798d8395ef775c6227c2955f58905021acb9ba16f0b90c56f3e"
+        },
+        "callback": {
+          "tx": "0x54879460ce09f50fab2fcf7fc11f25e8cef4a1f5c24b1d4eb1a1ae7b5710aa56",
+          "block": 66492106,
+          "ts": 1796220290,
+          "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+          "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+          "link": "https://sepolia.basescan.org/tx/0x54879460ce09f50fab2fcf7fc11f25e8cef4a1f5c24b1d4eb1a1ae7b5710aa56",
+          "blocks": 5,
+          "seconds": 1
+        },
+        "outcome": "repaid",
+        "amount": "4591",
+        "debt": [
+          "2849336",
+          "2844745"
+        ],
+        "healthFactor": [
+          "1497583253996208386",
+          "1500000135360091824"
+        ]
+      }
+    }
+  ]
+}
