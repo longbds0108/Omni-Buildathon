@@ -30,13 +30,19 @@ Everything below is on the live testnet deployment and links to the explorers. T
 | `AutoRepaid` (same origin tx, v5, borrower) | Base Sepolia | **233.33 mUSD** from the reserve: debt 1,000 → 766.67, reserve 300 → 66.67, ratio back to **150%**; **4 blocks** after the price | [0x023d869b…](https://sepolia.basescan.org/tx/0x023d869b822912b9662077e90a1397546524e0933558c26ac1e22142a43f69bf) |
 | Same crash, unprotected twin loan | Base Sepolia | liquidated: 0.913 mCOL taken for 1,000 mUSD of debt | [0xcf8d4019…](https://sepolia.basescan.org/tx/0xcf8d4019974d5e5c021b4a69ddcca8e69dbe10a06f5affdddeb22acf66fc783f) |
 
+If Basescan shows a bot check, the same Base Sepolia transactions are on Blockscout: [price](https://base-sepolia.blockscout.com/tx/0xc2eab594f233d6adb3213df4d096937b2557786eb0f65c7ad2d93cb2250a5cb8), [callback](https://base-sepolia.blockscout.com/tx/0x023d869b822912b9662077e90a1397546524e0933558c26ac1e22142a43f69bf), [liquidation](https://base-sepolia.blockscout.com/tx/0xcf8d4019974d5e5c021b4a69ddcca8e69dbe10a06f5affdddeb22acf66fc783f). The callback is sent by Reactive's callback operator (`0xF9F6…14B0`) to the callback proxy, and the Lasna transaction by Reactive's executor (`0x038E…6B82`) to the system contract: neither is one of our wallets.
+
 **One safe skip** (benchmark run 3, oracle v25). The price was pushed again at $980 while the loan was already exactly at 150%: Reactive still called back, and the vault checked the loan and moved nothing.
 
 | Step | Chain | What the chain shows | Tx |
 |---|---|---|---|
 | `PriceUpdated` v25, $980 | Base Sepolia | loan at 150.00% (debt 653.33, reserve 153.33) | [0x2d0e5fcd…](https://sepolia.basescan.org/tx/0x2d0e5fcd6672cd80a2e3da3817fe5208c9cda9fdc96bb6acf9c647dd4ca12efa) |
 | `RepayRequested` | Reactive Lasna | price at or under the $1,350 trigger | [0xd392e4fb…](https://lasna.reactscan.net/tx/0xd392e4fb020b5e1d848f2ff08a57a1e308fa00bd9a368853f86dc0d54b8e23fe) |
-| `CallbackSkipped(reason = NothingToRepay)` | Base Sepolia | debt 653.33 → 653.33, reserve 153.33 → 153.33; 6 blocks after the price | [0xcde75225…](https://sepolia.basescan.org/tx/0xcde7522500fe9e6568dacc6e04fdbc8db051c3c4fa37c3227252cbdcbe477da1) |
+| `CallbackSkipped(reason = NothingToRepay)` | Base Sepolia | debt 653.33 → 653.33, reserve 153.33 → 153.33; 6 blocks after the price | [0xcde75225…](https://sepolia.basescan.org/tx/0xcde7522500fe9e6568dacc6e04fdbc8db051c3c4fa37c3227252cbdcbe477da1) ([Blockscout](https://base-sepolia.blockscout.com/tx/0xcde7522500fe9e6568dacc6e04fdbc8db051c3c4fa37c3227252cbdcbe477da1)) |
+
+"Unchanged" is checked on chain: the vault's previous event for this loan (`AutoRepaid` v24) left debt 653.33 and reserve 153.33, the next one (`AutoRepaid` v26) starts from the same numbers, and the skip is the only event for this loan in between.
+
+**What is proven where.** On chain: repays, the `NothingToRepay` skip above, a price above the trigger with no request (benchmark run 6), liquidations, and a late call that found the loan already liquidated (`CallbackSkipped(NoPosition)` in the keeper vault, [comparison](bench/results/2026-12-02-compare/summary.md)). Local tests only (`contracts/test/Xlmflow.t.sol`): a Reactive callback overtaken by a newer price (`NotLatestVersion`), the same callback delivered again (`AlreadyPaid`), an empty reserve (`ReserveEmpty`), and a manual repay, reserve withdrawal or closure while the callback is in flight.
 
 **Benchmark, 2 Dec 2026** ([summary](bench/results/2026-12-02-loops/summary.md), [runs.csv](bench/results/2026-12-02-loops/runs.csv), [runs.json](bench/results/2026-12-02-loops/runs.json)): 20 price updates on the protected demo loan.
 
@@ -46,9 +52,11 @@ Everything below is on the live testnet deployment and links to the explorers. T
 
 | Latency over the 19 full loops (price → Lasna → callback) | p50 | p95 | min | max |
 |---|---|---|---|---|
-| Base Sepolia blocks | 6 | 7.1 | 3 | 8 |
+| Base Sepolia blocks | 6 | 7.1* | 3 | 8 |
 | Seconds, block timestamps (1 s resolution) | 1 | 2 | 0 | 2 |
 | Blocks × measured 0.201 s/block | 1.2 s | 1.4 s | | |
+
+\* Quantiles by linear interpolation over the 19 samples. With 19 samples the nearest-rank p95 is the maximum: 8 blocks / 2 s.
 
 Every row has the three tx hashes and explorer links, blocks and timestamps, price, debt, ratio and reserve before and after, and the planned versus actual repay.
 

@@ -236,6 +236,8 @@ By scenario: ${scenarios.map((s) => `${s} ${count("scenario", s)}`).join(", ")}.
 | Blocks | ${fmt(quantile(blocks, 0.5))} | ${fmt(quantile(blocks, 0.95))} | ${fmt(Math.min(...blocks), 0)} | ${fmt(Math.max(...blocks), 0)} |
 | Blocks × measured block time | ${fmt(blockTimeS && quantile(blocks, 0.5) * blockTimeS, 2)} s | ${fmt(blockTimeS && quantile(blocks, 0.95) * blockTimeS, 2)} s | | |
 
+Quantiles use linear interpolation between order statistics; with fewer than 20 samples the nearest-rank p95 is the maximum.
+
 ## Every run
 
 | # | Scenario | Version | Price | Outcome | Blocks | s | Planned | Actual | Debt | Ratio | Reserve | Price tx | Lasna tx | Callback tx |

@@ -32,6 +32,8 @@ By scenario: repay 12, safe-skip 3, above-trigger 1, back-to-back (1st) 2, back-
 | Blocks | 6.0 | 7.1 | 3 | 8 |
 | Blocks × measured block time | 1.20 s | 1.42 s | | |
 
+Quantiles use linear interpolation between order statistics. With 19 samples the nearest-rank p95 equals the maximum (8 blocks / 2 s).
+
 ## Every run
 
 | # | Scenario | Version | Price | Outcome | Blocks | s | Planned | Actual | Debt | Ratio | Reserve | Price tx | Lasna tx | Callback tx |
