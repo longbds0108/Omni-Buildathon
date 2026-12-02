@@ -87,6 +87,11 @@ export const SKIP_REASONS = [
   "ConfiguredAfterVersion",
   "NothingToRepay",
   "ReserveEmpty",
+  "NoFeed",
+  "InvalidFeedAnswer",
+  "StaleFeed",
+  "NotLatestRound",
+  "ConfiguredAfterRound",
 ];
 const AUTO_REPAID = parseAbiItem(
   "event AutoRepaid(address indexed borrower, bytes32 indexed originTxHash, uint256 indexed oracleVersion, uint256 priceE6, uint256 amount, uint256 debtBefore, uint256 debtAfter, uint256 reserveBefore, uint256 reserveAfter)",

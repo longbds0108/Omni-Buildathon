@@ -7,7 +7,7 @@
  * - Every callback transaction becomes a latency sample: callback block time minus price block time, same chain.
  */
 import { createPublicClient, defineChain, http, type Address, type Hex, type PublicClient } from "viem";
-import { erc20Abi, feedAbi, oracleAbi, reactiveAbi, SKIP_CHECK_INDEX, SKIP_REASONS, vaultAbi } from "./abis";
+import { erc20Abi, FEED_ROUND_BASE, feedAbi, oracleAbi, reactiveAbi, SKIP_CHECK_INDEX, SKIP_REASONS, vaultAbi } from "./abis";
 import { fmtCol, fmtMusd, fmtPrice } from "./format";
 import type { ChainKey, Manifest } from "./manifest";
 import { collateralValueE6, DEMO_TRIGGER_E6, LIQ_BPS, ratioBps, targetDebtE6 } from "./math";
@@ -70,7 +70,7 @@ function formatField(key: string, v: unknown): string {
     if (k.includes("price") || k.includes("trigger")) return fmtPrice(v);
     if (k.startsWith("collateral")) return `${fmtCol(v)} mCOL`;
     if (/amount|debt|reserve|liquidity/.test(k)) return `${fmtMusd(v)} mUSD`;
-    if (k.includes("version")) return `v${v}`;
+    if (k.includes("version")) return v >= FEED_ROUND_BASE ? `Chainlink round ${v & (FEED_ROUND_BASE - 1n)}` : `v${v}`;
     return v.toString();
   }
   if (key === "reason" && typeof v === "number") return SKIP_REASONS[v] ?? String(v);
@@ -463,7 +463,8 @@ export class LiveSource {
         tx: l.transactionHash,
         block: Number(l.blockNumber),
         ts: l.eventName === "PriceUpdated" ? Number(l.args.updatedAt) : this.ts(chain, l.blockNumber),
-        version: l.args.oracleVersion !== undefined ? Number(l.args.oracleVersion) : l.args.version !== undefined ? Number(l.args.version) : undefined,
+        // Chainlink round ids (>= 2^64) have no oracle-version page; they show in `fields` as "Chainlink round N".
+        version: l.args.oracleVersion !== undefined ? (BigInt(l.args.oracleVersion as bigint) >= FEED_ROUND_BASE ? undefined : Number(l.args.oracleVersion)) : l.args.version !== undefined ? Number(l.args.version) : undefined,
         fields: Object.entries(l.args).map(([k, v]) => [k, formatField(k, v)] as [string, string]),
       }))
       .sort((a, b) => a.ts - b.ts || a.id - b.id);

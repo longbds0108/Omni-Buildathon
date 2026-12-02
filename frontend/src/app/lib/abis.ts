@@ -90,6 +90,14 @@ export const SKIP_REASONS = [
   "the rule changed after this version",
   "debt is at or under the 150% target",
   "reserve is empty",
+  // Chainlink-sourced callbacks (executeRepayFromFeed) only:
+  "no Chainlink feed configured",
+  "Chainlink answer is zero or negative",
+  "Chainlink round is older than 1 hour",
+  "a newer Chainlink round exists",
+  "the rule changed after this Chainlink round",
 ] as const;
 /** Index of the vault check (in RunSteps' list of 10) that each SkipReason fails. */
-export const SKIP_CHECK_INDEX = [2, 3, 4, 5, 6, 7, 8, 9, 9];
+export const SKIP_CHECK_INDEX = [2, 3, 4, 5, 6, 7, 8, 9, 9, 4, 4, 4, 6, 8];
+/** Chainlink proxy round ids are (phaseId << 64) | round, so they never collide with oracle versions. */
+export const FEED_ROUND_BASE = 1n << 64n;
