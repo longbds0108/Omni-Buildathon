@@ -137,8 +137,10 @@
               <div>
                 <h3>Price update <small class="mono">Base Sepolia</small></h3>
                 <p>
-                  Anyone calls <code>PriceOracle.syncFromFeed</code> to copy the Chainlink ETH/USD price, or
-                  <code>pushPrice</code> for a stress test. The oracle raises its version by one and emits
+                  Two sources. The Chainlink network publishes a new ETH/USD round on Base Sepolia every few minutes:
+                  its aggregator emits <code>AnswerUpdated(answer, roundId, updatedAt)</code>, with no transaction from
+                  xlmflow. For crashes on demand, anyone can call <code>PriceOracle.pushPrice</code> (a stress test, at most
+                  ±40% per update); the oracle raises its version by one and emits
                   <code>PriceUpdated(version, priceE6, updatedAt)</code>.
                 </p>
               </div>
@@ -148,11 +150,11 @@
               <div>
                 <h3>Reaction <small class="mono">Reactive Lasna</small></h3>
                 <p>
-                  <code>ReactiveRepay</code> is subscribed to that event, and also to <code>RouteUpdated</code> from the
+                  <code>ReactiveRepay</code> is subscribed to both events, and also to <code>RouteUpdated</code> from the
                   vault, which tells it every borrower's own trigger. Its <code>react()</code> function checks that the
-                  log really comes from Base Sepolia and has the right shape. For a new oracle version it picks every
-                  protected borrower whose trigger is at or above the price and requests callbacks for them, up to 8
-                  borrowers per callback, emitting <code>RepayRequested</code> for each.
+                  log really comes from Base Sepolia and has the right shape for its source. For a new Chainlink round or
+                  oracle version it picks every protected borrower whose trigger is at or above the price and requests
+                  callbacks for them, up to 8 borrowers per callback, emitting <code>RepayRequested</code> for each.
                 </p>
               </div>
             </li>
@@ -161,18 +163,21 @@
               <div>
                 <h3>Callback <small class="mono">Base Sepolia</small></h3>
                 <p>
-                  The Reactive callback proxy calls <code>RepayReceiver.executeRepay</code>. The receiver accepts only the
-                  proxy, and only on behalf of <code>ReactiveRepay</code>. For each borrower in the batch it calls
-                  <code>LendingVault.autoRepay</code>, which runs its own checks and emits either <code>AutoRepaid</code> or
-                  <code>CallbackSkipped</code>. One borrower can never block the others.
+                  The Reactive callback proxy calls <code>RepayReceiver.executeRepayFromFeed</code> (a Chainlink round) or
+                  <code>executeRepay</code> (an oracle version). The receiver accepts only the proxy, and only on behalf of
+                  <code>ReactiveRepay</code>. For each borrower in the batch it calls the vault, which re-reads the same
+                  source (for a Chainlink round: the round must still be the latest on the proxy, positive and under an
+                  hour old), runs its own checks and emits either <code>AutoRepaid</code> or <code>CallbackSkipped</code>.
+                  One borrower can never block the others.
                 </p>
               </div>
             </li>
           </ol>
           <p>
-            Each run is joined across both chains by two keys: the <b>oracle version</b> and the <b>origin tx hash</b> (the
-            price update transaction). Both travel inside the callback, so every repay points back to the price update that
-            caused it.
+            Each run is joined across both chains by two keys: the <b>price id</b> (the oracle version, or the Chainlink
+            proxy round id, which is always 2<sup>64</sup> or more) and the <b>origin tx hash</b> (the Chainlink round or
+            price update transaction). Both travel inside the callback, so every repay points back to the price that caused
+            it.
           </p>
         </section>
 
@@ -422,9 +427,9 @@
           <h2>Trace a run</h2>
           <p>Every run in Execution Details lists three transactions, each linked to its explorer:</p>
           <ol class="steps">
-            <li><b>Origin</b> on Base Sepolia: the price update (<code>PriceUpdated</code>).</li>
-            <li><b>Reaction</b> on Lasna: the callback request (<code>RepayRequested</code>), carrying the origin tx hash and version.</li>
-            <li><b>Callback</b> on Base Sepolia: the outcome (<code>AutoRepaid</code> or <code>CallbackSkipped</code>), with the same hash and version.</li>
+            <li><b>Origin</b> on Base Sepolia: the price update (<code>PriceUpdated</code>) or the Chainlink round (<code>AnswerUpdated</code>).</li>
+            <li><b>Reaction</b> on Lasna: the callback request (<code>RepayRequested</code>), carrying the origin tx hash and price id.</li>
+            <li><b>Callback</b> on Base Sepolia: the outcome (<code>AutoRepaid</code> or <code>CallbackSkipped</code>), with the same hash and id.</li>
           </ol>
           <p>
             Prices above the trigger produce only the origin transaction: Lasna still reads the log, but requests nothing.
@@ -434,20 +439,21 @@
         <!-- ───────── Reference ───────── -->
         <section id="contracts" class="doc">
           <h2>Contracts and addresses</h2>
-          <p>Deployed on 29 Nov 2026.</p>
+          <p>Deployed on 2 Dec 2026. The 29 Nov 2026 deployment, where the runs below took place, is archived in the repository and still on chain.</p>
           <div class="table">
             <table>
               <thead>
                 <tr><th>Contract</th><th>Chain</th><th>Address</th></tr>
               </thead>
               <tbody>
-                <tr><td>LendingVault</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xd5ABd5780E7340ECACCbEE0D34bE9c8a9e2aCd28" target="_blank" rel="noreferrer">0xd5ABd578…9e2aCd28</a></td></tr>
-                <tr><td>PriceOracle</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC" target="_blank" rel="noreferrer">0xE76e8B71…Dd260EdC</a></td></tr>
-                <tr><td>RepayReceiver</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x0cC583c6C2A5Fb0927F8434bC3b3Bd1c0dFe11c1" target="_blank" rel="noreferrer">0x0cC583c6…0dFe11c1</a></td></tr>
-                <tr><td>mCOL (18 decimals, faucet)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x0986489B8d112dC60FCb7be051d383E4d036Ac7f" target="_blank" rel="noreferrer">0x0986489B…d036Ac7f</a></td></tr>
-                <tr><td>mUSD (6 decimals, faucet)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x882885B55f8Dc00d627d21C4b31419aE32dCfD97" target="_blank" rel="noreferrer">0x882885B5…32dCfD97</a></td></tr>
-                <tr><td>ReactiveRepay</td><td>Reactive Lasna</td><td><a class="hash mono" href="https://lasna.reactscan.net/address/0xc05A1f041a42FFa96FC24a3aeBc576b1157aA7F6" target="_blank" rel="noreferrer">0xc05A1f04…157aA7F6</a></td></tr>
-                <tr><td>Chainlink ETH/USD</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1" target="_blank" rel="noreferrer">0x4aDC6769…bbfc7cb1</a></td></tr>
+                <tr><td>LendingVault</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x45e4CeaF5CC516d8323C87fBbE240603C1f91aEf" target="_blank" rel="noreferrer">0x45e4CeaF…C1f91aEf</a></td></tr>
+                <tr><td>PriceOracle</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x47996ddc08aE7438F5c29a99f7f184FB7FEb30c8" target="_blank" rel="noreferrer">0x47996ddc…7FEb30c8</a></td></tr>
+                <tr><td>RepayReceiver</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xd2AB347fF5D44340A589bedC32e097790c940402" target="_blank" rel="noreferrer">0xd2AB347f…0c940402</a></td></tr>
+                <tr><td>mCOL (18 decimals, faucet)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xB7CB525fFeefF013178C98Da4109eE845D737e55" target="_blank" rel="noreferrer">0xB7CB525f…5D737e55</a></td></tr>
+                <tr><td>mUSD (6 decimals, faucet)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xE77EfC6C2A82915e566F457fe1EE624f97821f2A" target="_blank" rel="noreferrer">0xE77EfC6C…97821f2A</a></td></tr>
+                <tr><td>ReactiveRepay</td><td>Reactive Lasna</td><td><a class="hash mono" href="https://lasna.reactscan.net/address/0x1E6C541c6d12636D705FF06BaA0e9b0889bEa2a4" target="_blank" rel="noreferrer">0x1E6C541c…89bEa2a4</a></td></tr>
+                <tr><td>Chainlink ETH/USD aggregator (emits <code>AnswerUpdated</code>)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xa24A68DD788e1D7eb4CA517765CFb2b7e217e7a3" target="_blank" rel="noreferrer">0xa24A68DD…e217e7a3</a></td></tr>
+                <tr><td>Chainlink ETH/USD proxy (the vault re-reads it)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1" target="_blank" rel="noreferrer">0x4aDC6769…bbfc7cb1</a></td></tr>
                 <tr><td>Callback proxy</td><td>Base Sepolia</td><td><span class="hash mono">0x476F44b1…10743585</span></td></tr>
                 <tr><td>System contract</td><td>Reactive Lasna</td><td><span class="hash mono">0x88888888…88888888</span></td></tr>
               </tbody>
@@ -467,15 +473,16 @@
               </tbody>
             </table>
           </div>
-          <p>Every other loop, with all its hashes, is listed in the <a href="https://github.com/longbds0108/Omni-Buildathon#testnet-proof" target="_blank" rel="noreferrer">README&nbsp;↗</a> and live on the dashboard's Activity page.</p>
+          <p>Every other loop, with all its hashes, is listed in the <a href="https://github.com/longbds0108/Omni-Buildathon#testnet-proof" target="_blank" rel="noreferrer">README&nbsp;↗</a>. The dashboard reads the current deployment.</p>
         </section>
 
         <section id="reactive" class="doc">
           <h2>Reactive Network details</h2>
           <ul class="bullets">
-            <li><code>ReactiveRepay</code> lives on Lasna and subscribes once to <code>PriceUpdated</code> from the oracle on Base Sepolia (chain 84532).</li>
-            <li><code>react()</code> may only be called by the system contract. Logs with the wrong chain, contract, topic or shape are ignored rather than reverted.</li>
-            <li>It requests at most one callback per oracle version, through <code>requestCallbackV_1_0</code>, with a gas limit of 600,000.</li>
+            <li><code>ReactiveRepay</code> lives on Lasna and holds three subscriptions on Base Sepolia (chain 84532): <code>AnswerUpdated</code> from the Chainlink ETH/USD aggregator, <code>PriceUpdated</code> from the oracle and <code>RouteUpdated</code> from the vault.</li>
+            <li><code>react()</code> may only be called by the system contract. Logs with the wrong chain, contract, topic or shape are ignored rather than reverted; a Chainlink answer of zero or less is ignored too.</li>
+            <li>It decides once per Chainlink round and once per oracle version, and requests callbacks through <code>requestCallbackV_1_0</code>, up to 8 borrowers each, with a gas limit of 1,000,000.</li>
+            <li>It reacts to every Chainlink round (about 315 a day on testnet), whether or not a loan is affected; each reaction costs lREACT.</li>
             <li>Reactive gas is paid in lREACT, deposited for <code>ReactiveRepay</code> at the system contract. Callback gas on Base Sepolia is paid in ETH, deposited for <code>RepayReceiver</code> at the callback proxy.</li>
             <li>lREACT comes from the Lasna faucet: send Base Sepolia ETH to <code class="mono">0x2afaFD29…409f5967</code> and receive 100 lREACT per ETH.</li>
             <li>Built on reactive-lib-omni v0.1.0. More in the <a href="https://dev.reactive.network/reactive-contracts" target="_blank" rel="noreferrer">Reactive docs&nbsp;↗</a>.</li>
