@@ -6,7 +6,7 @@
     <title>xlmflow Docs</title>
     <meta
       name="description"
-      content="How xlmflow works and how to use it: connect a wallet, read your loan, set protection, push a price and trace every automatic repay on chain."
+      content="How xlmflow works and how to use it: connect a wallet, read your loan, set protection, let a Chainlink round or a stress price trigger a repay, and trace every automatic repay on chain."
     />
     <meta name="theme-color" content="#08070b" />
     <link rel="icon" type="image/svg+xml" href="/home/assets/img/favicon.svg" />
@@ -72,6 +72,7 @@
             <a href="#contracts">Contracts and addresses</a>
             <a href="#reactive">Reactive Network details</a>
             <a href="#latency">Latency</a>
+            <a href="#limits">Limits and costs</a>
             <a href="#troubleshooting">Troubleshooting</a>
             <a href="#faq">FAQ</a>
             <a href="#developers">For developers</a>
@@ -102,14 +103,14 @@
           </p>
           <p>
             xlmflow protects a loan from a falling price. The borrower sets aside a <b>reserve</b> of mUSD next to the
-            loan. When the collateral price reaches the <b>trigger</b>, Reactive Network sees the price update and calls the
-            vault back. The vault then pays part of the debt from the reserve, so the loan returns to a safe ratio. Nobody
+            loan. When the collateral price reaches the <b>trigger</b>, Reactive Network sees the new price (a Chainlink
+            ETH/USD round, or a stress price) and calls the vault back. The vault then pays part of the debt from the reserve, so the loan returns to a safe ratio. Nobody
             has to click anything, and no off-chain bot is involved.
           </p>
           <div class="cards">
             <div class="dcard">
               <p class="dcard__k mono">price falls</p>
-              <p>The oracle on Base Sepolia publishes a new price.</p>
+              <p>Chainlink publishes a new ETH/USD round on Base Sepolia, or anyone pushes a stress price.</p>
             </div>
             <div class="dcard">
               <p class="dcard__k mono">reactive sees it</p>
@@ -122,9 +123,10 @@
           </div>
           <div class="note">
             <b>Testnet.</b> xlmflow runs on Base Sepolia and Reactive Lasna with test tokens (mCOL as collateral, mUSD
-            as the loan currency). The price comes from <b>Chainlink ETH/USD</b> on Base Sepolia, and any wallet can also
-            push a stress price (at most 40% per update) to show a crash on demand. All numbers in the dashboard are read
-            from the deployed contracts.
+            as the loan currency). The price comes from <b>Chainlink ETH/USD</b> on Base Sepolia: Reactive reacts to every
+            round the Chainlink network publishes, with no transaction from xlmflow. Any wallet can also push a stress price
+            (at most 40% per update) to show a crash on demand. All numbers in the dashboard are read from the deployed
+            contracts.
           </div>
         </section>
 
@@ -196,7 +198,7 @@
             <li>On <a href="/app/position">Position</a>, click <b>Get test tokens</b>: 2 mCOL and 2,000 mUSD, once per hour.</li>
             <li>Click <b>1. Approve mCOL</b>, then <b>2. Open position</b> with 1 mCOL against 1,000 mUSD. If the price is stale, first click <b>Push price → Use market price</b>.</li>
             <li>On <a href="/app/protection">Protection</a>, enter your trigger (for example $1,350) and a limit, click <b>Turn protection on</b>, then fund the reserve. Within seconds the <i>Triggers</i> card shows <b>In sync</b>: ReactiveRepay on Lasna has your rule.</li>
-            <li>Push a price at or under your trigger from the top bar. Watch the repay land on <a href="/app/">Overview</a>.</li>
+            <li>Push a price at or under your trigger from the top bar and watch the repay land on <a href="/app/">Overview</a>. Or set your trigger above the current Chainlink ETH/USD price and wait: the next Chainlink round repays the loan with no transaction from you (see <a href="#trigger">Trigger a repay</a>).</li>
           </ol>
           <div class="note">
             <b>Who can do what.</b> Every wallet acts on its own loan only. Any wallet may push a stress price (at most
@@ -243,15 +245,15 @@
             </div>
             <div>
               <dt>Price freshness</dt>
-              <dd>A price older than <b>15 minutes</b> is stale. The vault refuses to open loans or repay on a stale price. The age is measured with block timestamps.</dd>
+              <dd>An oracle price older than <b>15 minutes</b> is stale; a Chainlink round is accepted for up to <b>1 hour</b> (the longest gap between testnet rounds measured over 48 hours was about 20 minutes). The vault refuses to open loans or repay on a stale price. The age is measured with block timestamps.</dd>
             </div>
             <div>
               <dt>Price source</dt>
-              <dd><b>Chainlink ETH/USD</b> on Base Sepolia, copied into the oracle by anyone with <code>syncFromFeed</code>. A <b>stress price</b> may move the price by at most 40% per update, so a crash can be shown without trusting an operator.</dd>
+              <dd><b>Chainlink ETH/USD</b> on Base Sepolia. ReactiveRepay listens to every round the Chainlink aggregator publishes, and the vault re-reads the same Chainlink proxy before it repays. Aave V3 on Base Sepolia values WETH with that same proxy. The xlmflow oracle holds a copy (anyone can call <code>syncFromFeed</code>) and <b>stress prices</b>, which may move the price by at most 40% per update, so a crash can be shown without trusting an operator.</dd>
             </div>
             <div>
-              <dt>Oracle version</dt>
-              <dd>A counter that rises by one with every price update. A repay can happen at most once per version.</dd>
+              <dt>Price id</dt>
+              <dd>Every price has an id: the <b>oracle version</b>, a counter that rises by one with every update of the xlmflow oracle, or the <b>Chainlink round id</b>, which is always 2<sup>64</sup> or more, so the two never collide. A loan is repaid at most once per id.</dd>
             </div>
           </dl>
         </section>
@@ -262,16 +264,16 @@
             <p>target debt = collateral value ÷ 1.5</p>
             <p>repay = min( debt − target debt, reserve, max per repay )</p>
           </div>
-          <p>Worked example, from the first run on the current testnet deployment (29 Nov 2026):</p>
+          <p>Worked example, from the first run on the 29 Nov 2026 deployment (oracle v3, <a class="hash mono" href="https://sepolia.basescan.org/tx/0x854018c42daf5f2d7d740cbec95412f338f67d10e140920caeca534558041535" target="_blank" rel="noreferrer">0x854018c4…041535</a>):</p>
           <div class="table">
             <table>
               <tbody>
                 <tr><th scope="row">Collateral</th><td>1 mCOL at $1,350 = $1,350</td></tr>
                 <tr><th scope="row">Debt before</th><td>1,000 mUSD (ratio 135%)</td></tr>
                 <tr><th scope="row">Target debt</th><td>1,350 ÷ 1.5 = 900 mUSD</td></tr>
-                <tr><th scope="row">Limits</th><td>reserve 150 mUSD, max per repay 120 mUSD</td></tr>
-                <tr><th scope="row">Repay</th><td><b>min(100, 150, 120) = 100 mUSD</b></td></tr>
-                <tr><th scope="row">After</th><td>debt 900, reserve 50, ratio back to 150%</td></tr>
+                <tr><th scope="row">Limits</th><td>reserve 300 mUSD, max per repay 300 mUSD</td></tr>
+                <tr><th scope="row">Repay</th><td><b>min(100, 300, 300) = 100 mUSD</b></td></tr>
+                <tr><th scope="row">After</th><td>debt 900, reserve 200, ratio back to 150%</td></tr>
               </tbody>
             </table>
           </div>
@@ -286,7 +288,7 @@
           <p>
             A callback moves funds only if all ten checks pass, in this order. The first two are done by
             <code>RepayReceiver</code>, the rest by <code>LendingVault</code>. Execution Details shows each one as passed or
-            failed for every run.
+            failed for every oracle-version run.
           </p>
           <div class="table">
             <table>
@@ -311,6 +313,30 @@
             A skipped callback is a normal outcome, recorded on chain with a <code>CallbackSkipped</code> event. Only callers
             that are not allowed to call at all are reverted.
           </p>
+          <h3>For a Chainlink round</h3>
+          <p>
+            A callback sent on a Chainlink round arrives at <code>executeRepayFromFeed</code> and runs the same kind of checks,
+            with the price read from the Chainlink proxy instead of the xlmflow oracle:
+          </p>
+          <div class="table">
+            <table>
+              <thead>
+                <tr><th>Check</th><th>If it fails</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Sender is the callback proxy, acting for ReactiveRepay</td><td>reverts</td></tr>
+                <tr><td>The position is open, protection is on</td><td>skipped: No position / Protection disabled</td></tr>
+                <tr><td>The vault has a Chainlink feed</td><td>skipped: No feed</td></tr>
+                <tr><td>The answer on the proxy is above zero</td><td>skipped: Invalid feed answer</td></tr>
+                <tr><td>The round is under 1 hour old</td><td>skipped: Stale feed</td></tr>
+                <tr><td>The callback's round is still the latest on the proxy</td><td>skipped: Not latest round</td></tr>
+                <tr><td>The price is at or under the vault trigger</td><td>skipped: Above trigger</td></tr>
+                <tr><td>No repay yet for this loan and round</td><td>skipped: Already paid</td></tr>
+                <tr><td>The round is newer than the last open or rule change</td><td>skipped: Configured after round</td></tr>
+                <tr><td>There is something to repay and the reserve is not empty</td><td>skipped: Nothing to repay / Reserve empty</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section id="liquidation" class="doc">
@@ -351,8 +377,8 @@
                 <tr><td><a href="/app/position">Position</a></td><td>Collateral, debt, reserve, the price at 150% and at 120%, wallet balances, manual repay and close.</td></tr>
                 <tr><td><a href="/app/protection">Protection</a></td><td>The repay rule (on or off, max per repay), the reserve, both trigger prices and a preview of the next repay.</td></tr>
                 <tr><td><a href="/app/simulator">Risk Simulator</a></td><td>What-if prices: drag or type a price and see the ratio and the repay that would follow. You can also push that price to the oracle from here.</td></tr>
-                <tr><td><a href="/app/activity">Activity</a></td><td>Every run and event in order, plus the deployment transactions.</td></tr>
-                <tr><td><a href="/app/execution">Execution Details</a></td><td>One run in full: its three transactions, the ten checks, balances before and after, latency.</td></tr>
+                <tr><td><a href="/app/activity">Activity</a></td><td>Every run and event in order, plus the deployment transactions. Callbacks sent on a Chainlink round appear in the event log as <i>Chainlink round N</i>.</td></tr>
+                <tr><td><a href="/app/execution">Execution Details</a></td><td>One oracle-version run in full: its three transactions, the ten checks, balances before and after, latency.</td></tr>
               </tbody>
             </table>
           </div>
@@ -421,6 +447,14 @@
             33.33 mUSD and the ratio returns to 150%. Pushing $1,350 again would trigger the callback too, but the ratio would
             already be exactly 150%, so the vault skips it with <i>Nothing to repay</i>.
           </div>
+          <h3>Or let Chainlink trigger it</h3>
+          <p>
+            Set the trigger above the current Chainlink ETH/USD price. The next round the Chainlink network publishes reaches
+            ReactiveRepay through its <code>AnswerUpdated</code> subscription, and the loan is repaid back to 150% with no
+            transaction from you or from xlmflow. Rounds come on the market's schedule: in the 48 hours measured, from 33 s
+            to about 20 minutes apart, a median of about 3 minutes. Every later round that leaves the loan under 150% while
+            the trigger is hit tops it up again. Turn protection off to stop.
+          </p>
         </section>
 
         <section id="trace" class="doc">
@@ -433,13 +467,15 @@
           </ol>
           <p>
             Prices above the trigger produce only the origin transaction: Lasna still reads the log, but requests nothing.
+            For a Chainlink round, the origin is the Chainlink transmitter's transaction to the aggregator, and the id is the
+            proxy round id.
           </p>
         </section>
 
         <!-- ───────── Reference ───────── -->
         <section id="contracts" class="doc">
           <h2>Contracts and addresses</h2>
-          <p>Deployed on 2 Dec 2026. The 29 Nov 2026 deployment, where the runs below took place, is archived in the repository and still on chain.</p>
+          <p>Deployed on 2 Dec 2026. The 29 Nov 2026 deployment, where the crash demo below took place, is archived in the repository and still on chain.</p>
           <div class="table">
             <table>
               <thead>
@@ -454,12 +490,40 @@
                 <tr><td>ReactiveRepay</td><td>Reactive Lasna</td><td><a class="hash mono" href="https://lasna.reactscan.net/address/0x1E6C541c6d12636D705FF06BaA0e9b0889bEa2a4" target="_blank" rel="noreferrer">0x1E6C541c…89bEa2a4</a></td></tr>
                 <tr><td>Chainlink ETH/USD aggregator (emits <code>AnswerUpdated</code>)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xa24A68DD788e1D7eb4CA517765CFb2b7e217e7a3" target="_blank" rel="noreferrer">0xa24A68DD…e217e7a3</a></td></tr>
                 <tr><td>Chainlink ETH/USD proxy (the vault re-reads it)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1" target="_blank" rel="noreferrer">0x4aDC6769…bbfc7cb1</a></td></tr>
+                <tr><td>AaveProtector (Aave V3 adapter)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0xdf90F065B5470B6e8A216C1E9A12e24507Fba3f1" target="_blank" rel="noreferrer">0xdf90F065…07Fba3f1</a></td></tr>
+                <tr><td>ReactiveRepay for the Aave route</td><td>Reactive Lasna</td><td><a class="hash mono" href="https://lasna.reactscan.net/address/0x54B47e68e7F83ceD725bCef05245E9152601DdE4" target="_blank" rel="noreferrer">0x54B47e68…2601DdE4</a></td></tr>
+                <tr><td>RepayReceiver for the Aave route</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x9163bb6F5303e3d4F71b00aDEa2ec428E35ef367" target="_blank" rel="noreferrer">0x9163bb6F…E35ef367</a></td></tr>
+                <tr><td>Aave V3 Pool (not ours)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/address/0x8bAB6d1b75f19e9eD9fCe8b9BD338844fF79aE27" target="_blank" rel="noreferrer">0x8bAB6d1b…fF79aE27</a></td></tr>
                 <tr><td>Callback proxy</td><td>Base Sepolia</td><td><span class="hash mono">0x476F44b1…10743585</span></td></tr>
                 <tr><td>System contract</td><td>Reactive Lasna</td><td><span class="hash mono">0x88888888…88888888</span></td></tr>
               </tbody>
             </table>
           </div>
-          <h3>The crash demo, oracle v5</h3>
+          <h3>A Chainlink round, no transaction from us (round 299735, 2 Dec 2026)</h3>
+          <p>
+            Two loans were armed with a $1,844.71 trigger, above the $1,677.01 Chainlink price: a vault loan at 145% and an
+            Aave V3 loan at a health factor of 1.30. Then the Chainlink network published a round.
+          </p>
+          <div class="table">
+            <table>
+              <thead>
+                <tr><th>Step</th><th>Chain</th><th>Transaction</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Chainlink round 299735, $1,678.53, sent by a Chainlink transmitter</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/tx/0x976efe96997c8e56d32bed2d5abf81bd322d6355975bcc9ed8301052b9880696" target="_blank" rel="noreferrer">0x976efe96…880696</a></td></tr>
+                <tr><td>RepayRequested for the vault loan</td><td>Reactive Lasna</td><td><a class="hash mono" href="https://lasna.reactscan.net/tx/0x9149ff1de61e27ea68d4101f2903f48bb2ec13dae23e12efabee7d32c00a0b27" target="_blank" rel="noreferrer">0x9149ff1d…0a0b27</a></td></tr>
+                <tr><td>RepayRequested for the Aave loan (same Lasna block)</td><td>Reactive Lasna</td><td><a class="hash mono" href="https://lasna.reactscan.net/tx/0x6e2b8d7bce482c9732019182903dd78419bc5435268b3ed6c0fdbbed61b96439" target="_blank" rel="noreferrer">0x6e2b8d7b…b96439</a></td></tr>
+                <tr><td>AutoRepaid, 37.98 mUSD, ratio 145.07% → 150% (7 blocks, 1 s later)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/tx/0x2b0143d59706a441340063c3e111c9ef886dc1b1600e8ae52076f118a2bc30ef" target="_blank" rel="noreferrer">0x2b0143d5…bc30ef</a></td></tr>
+                <tr><td>Aave repay, 0.436094 USDC, health factor 1.30 → 1.50 (9 blocks, 1 s later)</td><td>Base Sepolia</td><td><a class="hash mono" href="https://sepolia.basescan.org/tx/0x002e70a48f8fdd89af25fef635b3fa49ac398a821aa89923824df4327a3d6eaf" target="_blank" rel="noreferrer">0x002e70a4…3d6eaf</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            The next two rounds nudged both loans just under their target and each was topped up again: six callbacks in
+            all, 5–9 blocks after the round, 1 s each by block timestamps. All hashes are in
+            <a href="https://github.com/longbds0108/Omni-Buildathon/blob/main/bench/results/2026-12-02-chainlink/summary.md" target="_blank" rel="noreferrer">the run summary&nbsp;↗</a>.
+          </p>
+          <h3>The crash demo, oracle v5 (29 Nov 2026 deployment)</h3>
           <div class="table">
             <table>
               <thead>
@@ -496,12 +560,37 @@
             clock: the dashboard subtracts the two block timestamps. Timestamps count whole seconds, so the dashboard also
             shows how many blocks apart the two transactions are. Base Sepolia makes a block about every 0.2 seconds.
           </p>
+          <div class="table">
+            <table>
+              <thead>
+                <tr><th>Run</th><th>Loops</th><th>Price → repay</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Chainlink rounds, 2 Dec 2026 (vault and Aave)</td><td>6 callbacks over 3 rounds</td><td>5–9 blocks, 1 s each</td></tr>
+                <tr><td>Benchmark, 2 Dec 2026 (stress prices)</td><td>19 full loops, 0 timeouts</td><td>p50 6 blocks / 1 s, p95 7.1 blocks / 2 s</td></tr>
+                <tr><td>First runs, 29 Nov 2026</td><td>18 loops, all repaid</td><td>median 6.5 blocks / 1 s, best 4, worst 9 blocks</td></tr>
+              </tbody>
+            </table>
+          </div>
           <p>
-            Measured on 29 Nov 2026 over <b>18 loops, all repaid</b>: median <b>1 second</b> and <b>6.5 blocks</b>
-            (about 1.3 s), best 4 blocks (about 0.8 s), worst 9 blocks (about 1.8 s).
-            The runs include twelve spaced price updates and a burst of three sent back to back. The Activity page keeps
-            these statistics live for every loop that lands.
+            <b>Against a polling keeper</b> running the same repay code in a second vault (12 repetitions, two price drops
+            6 or 15 s apart): Reactive's first repay came at p50 7.5 blocks / 1.5 s, the keeper's at p50 23.5 blocks / 5 s.
+            With 6 s between the drops, the keeper's loan was liquidated in 4 of 12 runs; no Reactive loan was ever
+            liquidatable. The Activity page keeps live statistics for every price-update loop on the current deployment.
           </p>
+        </section>
+
+        <section id="limits" class="doc">
+          <h2>Limits and costs</h2>
+          <ul class="bullets">
+            <li><b>Every Chainlink round costs lREACT.</b> ReactiveRepay reacts to every round, about 315 a day on testnet, whether or not a loan is affected: about 0.0143 lREACT each, about 4.5 lREACT a day per ReactiveRepay. Its reserve at the system contract has to be topped up.</li>
+            <li><b>Two price paths.</b> Opening a loan, liquidation and stress tests use the xlmflow oracle; only Chainlink-round callbacks read the Chainlink proxy directly.</li>
+            <li><b>The market sets the timing.</b> Nobody chooses when a Chainlink round lands or how far it moves; crashes on demand go through stress prices.</li>
+            <li><b>A superseded round is skipped.</b> If a newer round is on the proxy when the callback lands, the vault skips (<i>Not latest round</i>) and the newer round gets its own decision.</li>
+            <li><b>Scale.</b> One ReactiveRepay mirrors up to 32 loans and sends up to 8 borrowers per callback.</li>
+            <li><b>A reserve, not a collateral sale.</b> The repay amount is known in advance, with no swap, slippage or price impact at the worst moment, and no market needed (mCOL has none on testnet). The cost is capital that sits idle, and protection stops once the reserve is spent.</li>
+            <li><b>Testnet only.</b> Test tokens, zero-interest loans, no audit.</li>
+          </ul>
         </section>
 
         <section id="troubleshooting" class="doc">
@@ -563,11 +652,19 @@
             </div>
             <div>
               <dt>Can a repay happen twice for one price drop?</dt>
-              <dd>No. Lasna requests at most once per oracle version, and the vault refuses a second repay for the same version.</dd>
+              <dd>No. Lasna decides once per Chainlink round and once per oracle version, and the vault repays a loan at most once per id. If a Chainlink round and a stress price land at the same level, the first repays to 150% and the second finds nothing to repay.</dd>
             </div>
             <div>
               <dt>What if the reserve runs out?</dt>
               <dd>The callback is skipped with <i>Reserve empty</i>. Add to the reserve and the next qualifying price update repays again.</dd>
+            </div>
+            <div>
+              <dt>Does it work with Aave?</dt>
+              <dd>Yes, on the official Aave V3 Base Sepolia market. <code>AaveProtector</code> reuses the same ReactiveRepay and RepayReceiver code and repays the borrower's Aave debt from a USDC reserve. On Chainlink round 299735 it raised a health factor from 1.30 to 1.50, with no price transaction from anyone at xlmflow.</dd>
+            </div>
+            <div>
+              <dt>Who sends the transactions?</dt>
+              <dd>The price comes from a Chainlink transmitter (or whoever pushes a stress price). The Lasna transaction is sent by Reactive's executor to the system contract, and the callback by Reactive's callback operator through the callback proxy. None of them is an xlmflow wallet.</dd>
             </div>
             <div>
               <dt>Is there a bot or server?</dt>
@@ -579,17 +676,21 @@
         <section id="developers" class="doc">
           <h2>For developers</h2>
           <p>The source is open under the MIT license.</p>
-          <pre class="code"><code><span class="c"># contracts: 27 tests, including fuzzing of the repay bounds</span>
+          <pre class="code"><code><span class="c"># contracts: 70 tests (46 core, 8 Aave adapter, 16 Chainlink path), including fuzzing of the repay bounds</span>
 cd contracts &amp;&amp; forge test
 
 <span class="c"># dashboard and these docs</span>
 cd frontend &amp;&amp; npm install &amp;&amp; npm run dev
 
 <span class="c"># deploy to Base Sepolia + Reactive Lasna (Foundry keystore or PRIVATE_KEY in .env)</span>
-cd contracts &amp;&amp; ./deploy.sh</code></pre>
+cd contracts &amp;&amp; ./deploy.sh
+
+<span class="c"># testnet benchmarks: real Chainlink rounds, latency, many loans, keeper comparison, Aave</span>
+cd bench &amp;&amp; npm install &amp;&amp; node chainlink.mjs</code></pre>
           <p>
-            The deploy script checks both chains, deploys and wires the five contracts in four steps, funds reactive and
-            callback gas, subscribes, and writes the manifest the dashboard reads. Full details are in the
+            The deploy script checks both chains, deploys and wires the contracts in four steps (it reads the Chainlink
+            aggregator and phase from the proxy), funds reactive and callback gas, registers the three subscriptions, and
+            writes the manifest the dashboard reads. Full details are in the
             <a href="https://github.com/longbds0108/Omni-Buildathon#readme" target="_blank" rel="noreferrer">README&nbsp;↗</a>.
           </p>
         </section>
