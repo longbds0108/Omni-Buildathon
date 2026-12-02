@@ -1,0 +1,14 @@
+{
+  "name": "xlmflow-bench",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Testnet benchmarks for xlmflow: full-loop latency and Reactive vs polling keeper",
+  "scripts": {
+    "loops": "node loops.mjs",
+    "compare": "node compare.mjs"
+  },
+  "dependencies": {
+    "viem": "2.21.54"
+  }
+}

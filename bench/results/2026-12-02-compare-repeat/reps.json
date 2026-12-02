@@ -1,0 +1,156 @@
+{
+  "started": "2026-12-02T08:31:27.895Z",
+  "finished": "2026-12-02T08:33:07.700Z",
+  "parameters": {
+    "start": "1650000000",
+    "drop1": "1350000000",
+    "drop2": "1150000000",
+    "gapS": 10,
+    "leadS": 15,
+    "tailS": 30,
+    "collateral": "1000000000000000000",
+    "debt": "1000000000",
+    "reserve": "300000000",
+    "limit": "300000000",
+    "trigger": "1350000000"
+  },
+  "repetitions": [
+    {
+      "period": 30,
+      "phase": 0.5
+    }
+  ],
+  "borrower": "0x1aE822ea8F683A5aa6717f701eFb6D5871dd8455",
+  "vaults": {
+    "reactive": "0xd5ABd5780E7340ECACCbEE0D34bE9c8a9e2aCd28",
+    "keeper": "0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375",
+    "keeperWallet": "0xF9642B695D4DDf58599c953a791F94c2e96b6a57"
+  },
+  "reps": [
+    {
+      "repetition": 1,
+      "keeper": {
+        "period": 30,
+        "phase": 0.5,
+        "firstPollAfterDrop1S": 15,
+        "polls": [
+          {
+            "pollAt": "2026-12-02T08:32:34.579Z",
+            "version": "54",
+            "tx": "0x2cef020aca594053ee55538e76abde5cc166d279cd16edebbb792452b0dd5436"
+          },
+          {
+            "pollAt": "2026-12-02T08:33:04.579Z",
+            "idle": true
+          }
+        ]
+      },
+      "drop1": {
+        "version": "53",
+        "block": 66392363,
+        "tx": "0x2cde08c0c1b4c403ff0f5d732df9c4723c82ecd88459d94b8797f75d81c12428",
+        "ts": 1796200341,
+        "priceE6": "1350000000",
+        "scheduledAt": "2026-12-02T08:32:19.576Z",
+        "sentAt": "2026-12-02T08:32:19.578Z"
+      },
+      "drop2": {
+        "version": "54",
+        "block": 66392412,
+        "tx": "0xfa84b2e24b81add86232938fcd0874b512e0b154e6d8ed1b5d994e2f12bb90e0",
+        "ts": 1796200351,
+        "priceE6": "1150000000",
+        "scheduledAt": "2026-12-02T08:32:29.576Z",
+        "sentAt": "2026-12-02T08:32:29.580Z"
+      },
+      "gapBlocks": 49,
+      "gapSeconds": 10,
+      "arms": {
+        "reactive": {
+          "repays": [
+            {
+              "version": 53,
+              "tx": "0x211302d244322d4e19239293fed094f25732c27a66e6836ee82d1e1a7198b90e",
+              "block": 66392371,
+              "ts": 1796200343,
+              "amount": "100000000",
+              "debtAfter": "900000000",
+              "reserveAfter": "200000000",
+              "afterDrop": 1,
+              "blocksAfterDrop": 8,
+              "secondsAfterDrop": 2,
+              "beforeDrop2": true,
+              "lasnaTx": "0x3f39a54095b3ef3e5b31c507425d0214bf8fe17e25b2d9b02b78a0f668fa7daf"
+            },
+            {
+              "version": 54,
+              "tx": "0xfee5184f00829688a94fbcb9023a84d2760ce7c69920aa9ef6f0453c34dd3121",
+              "block": 66392420,
+              "ts": 1796200352,
+              "amount": "133333334",
+              "debtAfter": "766666666",
+              "reserveAfter": "66666666",
+              "afterDrop": 2,
+              "blocksAfterDrop": 8,
+              "secondsAfterDrop": 1,
+              "beforeDrop2": false,
+              "lasnaTx": "0x79bf699b96d662b616658d3bcf58a813fb602aac2e90719dbc091d05bcd0dad0"
+            }
+          ],
+          "firstRepayAfterDrop1": {
+            "version": 53,
+            "tx": "0x211302d244322d4e19239293fed094f25732c27a66e6836ee82d1e1a7198b90e",
+            "block": 66392371,
+            "ts": 1796200343,
+            "amount": "100000000",
+            "debtAfter": "900000000",
+            "reserveAfter": "200000000",
+            "afterDrop": 1,
+            "blocksAfterDrop": 8,
+            "secondsAfterDrop": 2,
+            "beforeDrop2": true,
+            "lasnaTx": "0x3f39a54095b3ef3e5b31c507425d0214bf8fe17e25b2d9b02b78a0f668fa7daf"
+          },
+          "debtAtDrop2": "900000000",
+          "ratioAtDrop2": "12777",
+          "reachedLiquidationThreshold": false,
+          "liquidationTx": null,
+          "final": {
+            "open": true,
+            "debt": "766666666",
+            "reserve": "66666666",
+            "collateral": "1000000000000000000",
+            "ratioBps": "15000"
+          },
+          "liquidation": {
+            "attempted": false,
+            "liquidated": false,
+            "note": "not liquidatable when checked right after drop 2"
+          }
+        },
+        "keeper": {
+          "repays": [],
+          "firstRepayAfterDrop1": null,
+          "debtAtDrop2": "1000000000",
+          "ratioAtDrop2": "11500",
+          "reachedLiquidationThreshold": true,
+          "liquidationTx": "0x87566207209d8f40d3f46897d3f993f7ab22c0814aff78ec89f88a6240ff5846",
+          "final": {
+            "open": false,
+            "debt": "0",
+            "reserve": "0",
+            "collateral": "0",
+            "ratioBps": null
+          },
+          "liquidation": {
+            "attempted": true,
+            "liquidated": true,
+            "tx": "0x87566207209d8f40d3f46897d3f993f7ab22c0814aff78ec89f88a6240ff5846",
+            "block": 66392429,
+            "note": "liquidation transaction succeeded"
+          }
+        }
+      }
+    }
+  ]
+}

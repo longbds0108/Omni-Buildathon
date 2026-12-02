@@ -17,6 +17,62 @@ LendingVault ──RouteUpdated(borrower,       mirrors every borrower's trigger
 
 Each run is joined across chains by **oracle version + origin tx hash**: `PriceUpdated` → `RepayRequested` → `AutoRepaid` or `CallbackSkipped`.
 
+## Verify it in two minutes
+
+Everything below is on the live testnet deployment and links to the explorers. Transactions are joined by event data (origin tx hash + oracle version + borrower, all indexed), never by time.
+
+**One full loop: a loan rescued from 115%** (oracle v5, 29 Nov 2026). 1 mCOL against 1,000 mUSD; the price fell from $1,652.33 to $1,150.
+
+| Step | Chain | What the chain shows | Tx |
+|---|---|---|---|
+| `PriceUpdated` v5, $1,150 | Base Sepolia | ratio 165.23% → **115%**, under the 120% liquidation line | [0xc2eab594…](https://sepolia.basescan.org/tx/0xc2eab594f233d6adb3213df4d096937b2557786eb0f65c7ad2d93cb2250a5cb8) |
+| `RepayRequested` (origin tx, v5, borrower) | Reactive Lasna | ReactiveRepay decided this loan needs a repay | [0x984d7e81…](https://lasna.reactscan.net/tx/0x984d7e8164de3f3b22e05a6fd9fc19799d30b80106358a20b3029fa657e14911) |
+| `AutoRepaid` (same origin tx, v5, borrower) | Base Sepolia | **233.33 mUSD** from the reserve: debt 1,000 → 766.67, reserve 300 → 66.67, ratio back to **150%**; **4 blocks** after the price | [0x023d869b…](https://sepolia.basescan.org/tx/0x023d869b822912b9662077e90a1397546524e0933558c26ac1e22142a43f69bf) |
+| Same crash, unprotected twin loan | Base Sepolia | liquidated: 0.913 mCOL taken for 1,000 mUSD of debt | [0xcf8d4019…](https://sepolia.basescan.org/tx/0xcf8d4019974d5e5c021b4a69ddcca8e69dbe10a06f5affdddeb22acf66fc783f) |
+
+**One safe skip** (benchmark run 3, oracle v25). The price was pushed again at $980 while the loan was already exactly at 150%: Reactive still called back, and the vault checked the loan and moved nothing.
+
+| Step | Chain | What the chain shows | Tx |
+|---|---|---|---|
+| `PriceUpdated` v25, $980 | Base Sepolia | loan at 150.00% (debt 653.33, reserve 153.33) | [0x2d0e5fcd…](https://sepolia.basescan.org/tx/0x2d0e5fcd6672cd80a2e3da3817fe5208c9cda9fdc96bb6acf9c647dd4ca12efa) |
+| `RepayRequested` | Reactive Lasna | price at or under the $1,350 trigger | [0xd392e4fb…](https://lasna.reactscan.net/tx/0xd392e4fb020b5e1d848f2ff08a57a1e308fa00bd9a368853f86dc0d54b8e23fe) |
+| `CallbackSkipped(reason = NothingToRepay)` | Base Sepolia | debt 653.33 → 653.33, reserve 153.33 → 153.33; 6 blocks after the price | [0xcde75225…](https://sepolia.basescan.org/tx/0xcde7522500fe9e6568dacc6e04fdbc8db051c3c4fa37c3227252cbdcbe477da1) |
+
+**Benchmark, 2 Dec 2026** ([summary](bench/results/2026-12-02-loops/summary.md), [runs.csv](bench/results/2026-12-02-loops/runs.csv), [runs.json](bench/results/2026-12-02-loops/runs.json)): 20 price updates on the protected demo loan.
+
+| Attempts | Repaid | Safe skips (`NothingToRepay`) | No request, by design (price above trigger) | Failed | Timed out |
+|---|---|---|---|---|---|
+| 20 | 16 | 3 | 1 | 0 | 0 |
+
+| Latency over the 19 full loops (price → Lasna → callback) | p50 | p95 | min | max |
+|---|---|---|---|---|
+| Base Sepolia blocks | 6 | 7.1 | 3 | 8 |
+| Seconds, block timestamps (1 s resolution) | 1 | 2 | 0 | 2 |
+| Blocks × measured 0.201 s/block | 1.2 s | 1.4 s | | |
+
+Every row has the three tx hashes and explorer links, blocks and timestamps, price, debt, ratio and reserve before and after, and the planned versus actual repay.
+
+**Reactive Network vs a polling keeper** ([summary](bench/results/2026-12-02-compare/summary.md), [repeat](bench/results/2026-12-02-compare-repeat/summary.md)). Two identical loans; the keeper arm runs the same `autoRepay` code in a second vault (`contracts/script/DeployKeeperFixture.s.sol`). Drop 1: $1,650 → $1,350 (trigger). Drop 2, 10–12 s later: $1,150, where a loan not yet repaid sits at 115%. A liquidator tries both loans right after drop 2.
+
+| Keeper polls every | Reactive: repay after drop 1 | Keeper: repay after drop 1 | Reactive loan at drop 2 | Keeper loan at drop 2 |
+|---|---|---|---|---|
+| 30 s (first poll 15 s after drop 1) | 9 blocks / 2 s | none before drop 2 | 127.77%, not liquidatable | 115%, **liquidated** ([tx](https://sepolia.basescan.org/tx/0x02fbef63343a214312252e342fc98be6fb8bd804e3e76829fa62e4fcb975c159)) |
+| 30 s, repeated | 8 blocks / 2 s | none before drop 2 | 127.77%, not liquidatable | 115%, **liquidated** ([tx](https://sepolia.basescan.org/tx/0x87566207209d8f40d3f46897d3f993f7ab22c0814aff78ec89f88a6240ff5846)) |
+| 12 s (first poll 6 s after drop 1) | 3 blocks / 1 s | 33 blocks / 7 s | 127.77%, not liquidatable | 127.77%, not liquidatable |
+| 2 s (first poll 1 s after drop 1) | 7 blocks / 2 s | 23 blocks / 5 s | 127.77%, not liquidatable | 127.77%, not liquidatable |
+
+A keeper that polls faster than the gap between drops also saves the loan here; one that polls slower lets it be liquidated. Reactive reacted to each log in 1–2 s with no polling interval to tune.
+
+**Run it again.** `loops.mjs` and `compare.mjs` push prices with `setPrice`, so the operator must be the oracle owner: on this deployment that is the demo wallet; anyone can redeploy with `contracts/deploy.sh` and be the owner of their own copy. Signers come from the environment (a Foundry keystore with a password file, or `*_PRIVATE_KEY`); nothing in the repo holds a key.
+
+```bash
+cd contracts && forge test                     # 46 tests, including late, repeated and reordered callbacks
+DEPLOY_TAG=testnet forge script script/DeployKeeperFixture.s.sol --rpc-url https://sepolia.base.org --broadcast --account <owner>   # once, for the comparison
+cd ../bench && npm install
+OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> node loops.mjs                     # 20 runs → bench/results/<date>-loops/
+OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> BORROWER_ACCOUNT=<keystore> BORROWER_PASSWORD_FILE=<file> node compare.mjs   # → bench/results/<date>-compare/
+```
+
 ## Buildathon submission
 
 | Requirement | Where |
@@ -26,8 +82,8 @@ Each run is joined across chains by **oracle version + origin tx hash**: `PriceU
 | Public, open-source repo | This repository, [MIT license](LICENSE) |
 | Demo video (under 3 min) | [media/xlmflow-demo.mp4](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) (2:02) |
 | Deployed contract addresses | [Testnet deployment (live)](#testnet-deployment-live) |
-| Transaction hashes for the full loop | [Testnet proof](#testnet-proof): 18 full loops, the crash demo and a liquidation, all linked |
-| Latency across the full loop | **18 of 18 loops repaid. Median 1 s / 6.5 blocks (≈1.3 s), worst 2 s / 9 blocks, best 4 blocks (≈0.8 s)** on Base Sepolia. [Latency](#latency) |
+| Transaction hashes for the full loop | [Verify it in two minutes](#verify-it-in-two-minutes), the [benchmark data](bench/results/2026-12-02-loops/summary.md) (20 runs, every hash linked) and [Testnet proof](#testnet-proof) |
+| Latency across the full loop | **p50 6 blocks / 1 s, p95 7.1 blocks / 2 s over 19 full loops, 0 timeouts** (2 Dec benchmark, 0.201 s per Base Sepolia block); earlier 18 loops on 29 Nov: median 6.5 blocks. [Latency](#latency) |
 | Timers on Base Sepolia | Price freshness (15 min), faucet cooldown (1 h) and feed age (24 h) all use `block.timestamp`, never block counts |
 | Built during the event | First commit on 17 Nov 2026 |
 
@@ -48,8 +104,11 @@ Each run is joined across chains by **oracle version + origin tx hash**: `PriceU
 |---|---|
 | `contracts/` | Foundry project: contracts, tests, deploy scripts, manifest builder |
 | `frontend/` | Vite homepage (`/`), docs (`/docs/`) and React + TypeScript + viem + wagmi/RainbowKit dashboard (`/app/`) |
+| `bench/` | Testnet benchmarks: `loops.mjs` (full-loop latency), `compare.mjs` (Reactive vs polling keeper), results in `bench/results/` |
 | `media/xlmflow-demo.mp4` | The demo video |
-| `docs/demo-video.md` | How the video was planned |
+| `docs/demo-video.md` | Shot list of the recorded demo video |
+| `docs/video-script.md` | Script for a second video: Reactive vs polling keeper |
+| `docs/dorahacks-update.md` | Update text for the DoraHacks build page |
 | `XLMFLOW_MVP.md` | The original build brief |
 
 ## Contracts
@@ -95,10 +154,10 @@ Each run is joined across chains by **oracle version + origin tx hash**: `PriceU
 
 ```bash
 cd contracts
-forge test            # 37 tests, including a 256-run fuzz of the repay bounds
+forge test            # 46 tests, including a 256-run fuzz of the repay bounds
 ```
 
-Covers: price above, at and below the trigger; wrong chain, emitter, topic and log shape, forged route logs; unauthorised `react`; wrong proxy and wrong injected sender; duplicate request and duplicate callback; out-of-order and stale callbacks; protection off; **each borrower's own trigger, changed without a redeploy**; a lagging route overridden by the vault's own rule; the 32-loan cap; batches split at 8 and within the gas limit; reconfiguration and reopen; zero debt, limit below the gap, empty reserve; reserve isolation; decimal precision; liquidity books; **liquidation rules, bonus math and a stale-price guard**; **the same crash on a protected and an unprotected loan**; Chainlink sync (decimals, stale, invalid answer); the ±40% stress bound; the faucet cooldown. `test_AcceptanceScenario` replays the brief: $1,800 → 180%; $1,400 → 140%, no request; $1,350 → request, repay 100 mUSD, debt 900, reserve 50, back to 150%.
+Covers: price above, at and below the trigger; wrong chain, emitter, topic and log shape, forged route logs; unauthorised `react`; wrong proxy and wrong injected sender; duplicate request and duplicate callback; out-of-order and stale callbacks; protection off; **each borrower's own trigger, changed without a redeploy**; a lagging route overridden by the vault's own rule; the 32-loan cap; batches split at 8 and within the gas limit; reconfiguration and reopen; zero debt, limit below the gap, empty reserve; reserve isolation; decimal precision; liquidity books; **liquidation rules, bonus math and a stale-price guard**; **the same crash on a protected and an unprotected loan**; Chainlink sync (decimals, stale, invalid answer); the ±40% stress bound; the faucet cooldown. **Late and repeated callbacks:** a manual partial repay while the callback is in flight (the vault repays only the gap left), a manual repay back to safety (skipped), liquidation, reserve withdrawal or loan closure before the callback lands (skipped, nothing moves), a short reserve shared by two requests (spent once, never overdrawn), two close requests delivered newest first (debited once), the same callback delivered three times and the same borrower twice in one batch (repaid once). Each checks debt, reserve, position state and the vault's books, not only events. `test_AcceptanceScenario` replays the brief: $1,800 → 180%; $1,400 → 140%, no request; $1,350 → request, repay 100 mUSD, debt 900, reserve 50, back to 150%.
 
 ### Dashboard
 
@@ -158,7 +217,7 @@ Measured on the live deployment on 29 Nov 2026: **18 loops, 18 repaid, 0 failed.
 | Best | 1 s | 4 | 0.8 s |
 | Worst | 2 s | 9 | 1.8 s |
 
-The runs: the first test (v3), the crash demo (v5), twelve spaced updates stepping the price down by $10 (v6–v17), a burst of three updates sent back to back with consecutive nonces (v18–v20), each one handled in order, and a self-serve run from a second wallet with its own $1,500 trigger (v22), which repaid that loan while the $1,350 demo loan was correctly left alone. Full table in [Testnet proof](#testnet-proof).
+The 2 Dec benchmark (20 runs, p50 6 blocks / 1 s, p95 7.1 blocks / 2 s) is in [Verify it in two minutes](#verify-it-in-two-minutes) and `bench/results/`. The 29 Nov runs below: the first test (v3), the crash demo (v5), twelve spaced updates stepping the price down by $10 (v6–v17), a burst of three updates sent back to back with consecutive nonces (v18–v20), each one handled in order, and a self-serve run from a second wallet with its own $1,500 trigger (v22), which repaid that loan while the $1,350 demo loan was correctly left alone. Full table in [Testnet proof](#testnet-proof).
 
 ## Testnet deployment (live)
 
@@ -175,6 +234,7 @@ Deployed on 29 Nov 2026. The full manifest, with every deploy and funding transa
 | Chainlink ETH/USD | Base Sepolia | [`0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1`](https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1) |
 | Demo loan, protected (also oracle owner) | Base Sepolia | `0xF9642B695D4DDf58599c953a791F94c2e96b6a57` |
 | Demo loan, unprotected | Base Sepolia | `0x7a7029FfC5C29Dd41FEa7b03d8BBfaCB844caF2D` |
+| Keeper comparison vault (benchmark fixture only, receiver = keeper wallet) | Base Sepolia | [`0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375`](https://sepolia.basescan.org/address/0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375) |
 
 Earlier deployments (17 and 18 Nov 2026, single-borrower design) are archived in `contracts/deployments/testnet-2026-11-17/` and `contracts/deployments/testnet-2026-11-18/`.
 

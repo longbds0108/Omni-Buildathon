@@ -728,6 +728,144 @@ contract XlmflowTest is Test {
         _assertBooks();
     }
 
+    /* ───────── late and repeated callbacks (regression) ───────── */
+
+    /// Bundle of the position fields a late callback must leave consistent.
+    function _assertPos(address who, uint256 debt, uint256 reserve, bool open) internal view {
+        LendingVault.Position memory p = vault.positionOf(who);
+        assertEq(p.debt, debt, "debt");
+        assertEq(p.reserve, reserve, "reserve");
+        assertEq(p.open, open, "open");
+        _assertBooks();
+    }
+
+    /// The borrower repays part of the debt by hand while the callback is in flight. The vault recomputes the gap at
+    /// callback time, so it repays only what is still needed for 150%, not the 120 it would have repaid before.
+    function test_LateCallbackAfterManualPartialRepayUsesCurrentDebt() public {
+        _setup(); // 1,000 debt, 150 reserve, 120 limit
+        _priceAndRun(1_300 * E6); // v2 requested: at this moment the plan was min(133.33, 150, 120) = 120
+        vm.prank(borrower);
+        vault.repay(100 * E6); // debt 900 before the callback lands
+        _deliverNext();
+        // target = floor(1,300 × 10,000 / 15,000) = 866.666666; gap = 900 − 866.666666 = 33.333334
+        _assertPos(borrower, 866_666_666, 116_666_666, true);
+        assertEq(vault.ratioBps(borrower), 15_000);
+        assertTrue(vault.paid(borrower, 2));
+    }
+
+    /// The borrower repaid enough by hand to be safe again: the late callback changes nothing.
+    function test_LateCallbackAfterManualRepayToSafetySkips() public {
+        _setup();
+        _priceAndRun(1_300 * E6); // v2 requested
+        vm.prank(borrower);
+        vault.repay(200 * E6); // debt 800: 162.5%
+        _expectSkip(2, LendingVault.SkipReason.NothingToRepay);
+        _deliverNext();
+        _assertPos(borrower, 800 * E6, 150 * E6, true);
+        assertFalse(vault.paid(borrower, 2), "a skip does not consume the version");
+    }
+
+    /// The loan was liquidated while the callback was in flight: the callback finds no position and moves nothing.
+    function test_LateCallbackAfterLiquidationSkips() public {
+        _setup();
+        _priceAndRun(1_150 * E6); // v2 requested; 115%, liquidatable before the callback lands
+        uint256 musdBefore = musd.balanceOf(borrower);
+        vm.prank(liquidator);
+        vault.liquidate(borrower);
+        assertEq(musd.balanceOf(borrower), musdBefore + 150 * E6, "reserve went back at liquidation");
+        uint256 liquidityAfterLiq = vault.liquidity();
+        _expectSkip(2, LendingVault.SkipReason.NoPosition);
+        _deliverNext();
+        _assertPos(borrower, 0, 0, false);
+        assertEq(vault.liquidity(), liquidityAfterLiq);
+    }
+
+    /// The borrower withdrew the reserve while the callback was in flight: skipped as ReserveEmpty, debt untouched.
+    function test_LateCallbackAfterReserveWithdrawnSkips() public {
+        _setup();
+        _priceAndRun(1_300 * E6);
+        vm.prank(borrower);
+        vault.withdrawReserve(150 * E6);
+        _expectSkip(2, LendingVault.SkipReason.ReserveEmpty);
+        _deliverNext();
+        _assertPos(borrower, 1_000 * E6, 0, true);
+    }
+
+    /// A short reserve is spent once and never overdrawn: the first request takes what is left, the next one skips.
+    function test_ShortReserveSharedByTwoRequests() public {
+        _priceAndRun(1_800 * E6);
+        _open(borrower, 1e18, 1_000 * E6, 50 * E6);
+        _configure(borrower, TRIGGER, 120 * E6, true);
+        _priceAndRun(1_300 * E6); // v2: gap 133.33, reserve 50, limit 120 -> 50
+        vm.expectEmit(true, false, true, true, address(vault));
+        emit LendingVault.AutoRepaid(borrower, bytes32(0), 2, 1_300 * E6, 50 * E6, 1_000 * E6, 950 * E6, 50 * E6, 0);
+        _deliverNext();
+        _priceAndRun(1_250 * E6); // v3
+        _expectSkip(3, LendingVault.SkipReason.ReserveEmpty);
+        _deliverNext();
+        _assertPos(borrower, 950 * E6, 0, true);
+        assertLt(vault.ratioBps(borrower), 15_000, "the reserve ran out before 150%");
+    }
+
+    /// Two requests close together, delivered newest first: the newest repays, the older one is stale, and the reserve
+    /// is debited exactly once.
+    function test_TwoCloseRequestsDeliveredInReverseDebitOnce() public {
+        _setup();
+        _priceAndRun(1_300 * E6); // v2 requested
+        _priceAndRun(1_250 * E6); // v3 requested
+        ISystemContract.CallbackConfiguration_V_1_0 memory c2 = sys.callbackAt(0);
+        ISystemContract.CallbackConfiguration_V_1_0 memory c3 = sys.callbackAt(1);
+        proxy.deliver(c3.recipient, c3.payload, address(reactive)); // gap 166.67 -> limit 120
+        _assertPos(borrower, 880 * E6, 30 * E6, true);
+        _expectSkip(2, LendingVault.SkipReason.NotLatestVersion);
+        proxy.deliver(c2.recipient, c2.payload, address(reactive));
+        _assertPos(borrower, 880 * E6, 30 * E6, true);
+    }
+
+    /// The same callback handed over three times repays once: debt, reserve and liquidity all move once.
+    function test_RedeliveredCallbackRepaysOnce() public {
+        _setup();
+        _priceAndRun(1_300 * E6);
+        uint256 liquidityBefore = vault.liquidity();
+        ISystemContract.CallbackConfiguration_V_1_0 memory c = sys.callbackAt(0);
+        for (uint256 i; i < 3; ++i) {
+            (bool ok,) = proxy.deliver(c.recipient, c.payload, address(reactive));
+            assertTrue(ok, "a repeat is skipped, not reverted");
+        }
+        _assertPos(borrower, 880 * E6, 30 * E6, true);
+        assertEq(vault.liquidity(), liquidityBefore + 120 * E6);
+    }
+
+    /// A batch that names the same borrower twice repays them once.
+    function test_DuplicateBorrowerInOneBatchRepaysOnce() public {
+        _setup();
+        IReactive.LogRecord memory log = _price(1_300 * E6); // v2, not handed to ReactiveRepay
+        address[] memory twice = new address[](2);
+        twice[0] = borrower;
+        twice[1] = borrower;
+        bytes memory payload =
+            abi.encodeWithSignature("executeRepay(address,address[],uint256,bytes32)", address(0), twice, 2, bytes32(log.txHash));
+        (bool ok,) = proxy.deliver(address(receiver), payload, address(reactive));
+        assertTrue(ok);
+        _assertPos(borrower, 880 * E6, 30 * E6, true);
+    }
+
+    /// One borrower in a batch closed in the meantime: they are skipped, the other borrower is still repaid.
+    function test_BatchSurvivesOneClosedBorrower() public {
+        _setup();
+        _open(other, 1e18, 1_000 * E6, 150 * E6);
+        _configure(other, TRIGGER, 120 * E6, true);
+        _priceAndRun(1_300 * E6); // one callback for both
+        assertEq(_batchOf(0).length, 2);
+        vm.startPrank(other);
+        vault.repay(1_000 * E6);
+        vault.closePosition();
+        vm.stopPrank();
+        assertTrue(_deliverNext());
+        _assertPos(borrower, 880 * E6, 30 * E6, true);
+        _assertPos(other, 0, 0, false);
+    }
+
     /// Any price at or under the trigger: the repay never exceeds the gap, the reserve or the limit, and lands at or
     /// above 150% whenever neither cap binds.
     function testFuzz_RepayBounds(uint256 priceE6) public {
