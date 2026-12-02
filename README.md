@@ -18,7 +18,7 @@ One Chainlink ETH/USD round repaid two loans, one in the xlmflow vault and one o
 - **Latency, origin event → callback** (Base Sepolia block distance and block timestamps): p50 6 blocks / 1 s, p95 7.1 blocks / 2 s over 19 stress-price loops, 0 timeouts. Chainlink rounds: 6 callbacks over 3 rounds, 5–9 blocks each.
 - **Against a polling keeper** running the same repay: first repay p50 1.5 s (Reactive) vs 5 s (keeper); the keeper's loan was liquidated in 4 of 12 runs, the Reactive loan in none.
 - **Tests:** 70 Foundry tests, run by [CI](.github/workflows/test.yml) on every push.
-- **Details:** [Verify it in two minutes](#verify-it-in-two-minutes) · [Latency](#latency) · [keeper comparison](bench/results/2026-12-02-compare-grid/summary.md) · [Chainlink rounds](bench/results/2026-12-02-chainlink/summary.md) · [demo video (2:33)](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) · docs `/docs/` and dashboard `/app/` in the app
+- **Details:** [Verify it in two minutes](#verify-it-in-two-minutes) · [Latency](#latency) · [keeper comparison](bench/results/2026-12-02-compare-grid/summary.md) · [Chainlink rounds](bench/results/2026-12-02-chainlink/summary.md) · [demo video (2:35)](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) · docs `/docs/` and dashboard `/app/` in the app
 
 ```
 Base Sepolia (84532)                          Reactive Lasna (5318007)                Base Sepolia (84532)
@@ -167,7 +167,7 @@ ROUNDS=3 node chainlink.mjs                    # arms a vault loan and an Aave l
 | Track | **Every Second Counts**: price-triggered loan protection that has to land before liquidation |
 | Networks | Reactive **Lasna** testnet in the middle, **Base Sepolia** as origin and destination |
 | Public, open-source repo | This repository, [MIT license](LICENSE) |
-| Demo video (under 3 min) | [media/xlmflow-demo.mp4](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) (2:33) |
+| Demo video (under 3 min) | [media/xlmflow-demo.mp4](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) (2:35) |
 | Deployed contract addresses | [Testnet deployment (live)](#testnet-deployment-live) |
 | Transaction hashes for the full loop | A loop triggered by a real Chainlink round, vault and Aave ([Verify it in two minutes](#verify-it-in-two-minutes), [summary](bench/results/2026-12-02-chainlink/summary.md)), the [benchmark data](bench/results/2026-12-02-loops/summary.md) (20 runs, every hash linked) and [Testnet proof](#testnet-proof) |
 | Latency across the full loop | **p50 6 blocks / 1 s, p95 7.1 blocks / 2 s over 19 full loops, 0 timeouts** (2 Dec benchmark, 0.201 s per Base Sepolia block); earlier 18 loops on 29 Nov: median 6.5 blocks. [Latency](#latency) |
