@@ -1,0 +1,6 @@
+{
+  "callbackGasLimit": 1000000,
+  "chainId": 5318007,
+  "deployBlock": 9541299,
+  "reactiveRepay": "0xc05A1f041a42FFa96FC24a3aeBc576b1157aA7F6"
+}
