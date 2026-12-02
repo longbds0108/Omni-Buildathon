@@ -4,7 +4,21 @@
 
 Built for the Reactive Omni Buildathon, track **Every Second Counts**.
 
-**Demo video (2:33):** [xlmflow-demo.mp4](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) · **Docs:** `/docs/` in the app · **Dashboard:** `/app/`
+## For judges
+
+[![forge test](https://github.com/longbds0108/Omni-Buildathon/actions/workflows/test.yml/badge.svg)](https://github.com/longbds0108/Omni-Buildathon/actions/workflows/test.yml)
+
+One Chainlink ETH/USD round repaid two loans, one in the xlmflow vault and one on Aave V3, **with no transaction from us** (aggregator round 299735, $1,678.53, 2 Dec 2026, current deployment). The origin is a `transmit` from Chainlink's transmitter `0xC1d6…A2c6`: [0x976efe96…](https://sepolia.basescan.org/tx/0x976efe96997c8e56d32bed2d5abf81bd322d6355975bcc9ed8301052b9880696).
+
+| Loop | Reactive Lasna (`RepayRequested`) | Callback on Base Sepolia | Result | Round → callback |
+|---|---|---|---|---|
+| Vault | [0x9149ff1d…](https://lasna.reactscan.net/tx/0x9149ff1de61e27ea68d4101f2903f48bb2ec13dae23e12efabee7d32c00a0b27) | [0x2b0143d5…](https://sepolia.basescan.org/tx/0x2b0143d59706a441340063c3e111c9ef886dc1b1600e8ae52076f118a2bc30ef) | 37.98 mUSD repaid from the reserve, ratio 145.07% → 150.00% | **7 blocks / 1 s** |
+| Aave V3 | [0x6e2b8d7b…](https://lasna.reactscan.net/tx/0x6e2b8d7bce482c9732019182903dd78419bc5435268b3ed6c0fdbbed61b96439) | [0x002e70a4…](https://sepolia.basescan.org/tx/0x002e70a48f8fdd89af25fef635b3fa49ac398a821aa89923824df4327a3d6eaf) | 0.436 USDC of variable debt repaid, health factor 1.30 → 1.50 | **9 blocks / 1 s** |
+
+- **Latency, origin event → callback** (Base Sepolia block distance and block timestamps): p50 6 blocks / 1 s, p95 7.1 blocks / 2 s over 19 stress-price loops, 0 timeouts. Chainlink rounds: 6 callbacks over 3 rounds, 5–9 blocks each.
+- **Against a polling keeper** running the same repay: first repay p50 1.5 s (Reactive) vs 5 s (keeper); the keeper's loan was liquidated in 4 of 12 runs, the Reactive loan in none.
+- **Tests:** 70 Foundry tests, run by [CI](.github/workflows/test.yml) on every push.
+- **Details:** [Verify it in two minutes](#verify-it-in-two-minutes) · [Latency](#latency) · [keeper comparison](bench/results/2026-12-02-compare-grid/summary.md) · [Chainlink rounds](bench/results/2026-12-02-chainlink/summary.md) · [demo video (2:33)](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) · docs `/docs/` and dashboard `/app/` in the app
 
 ```
 Base Sepolia (84532)                          Reactive Lasna (5318007)                Base Sepolia (84532)
