@@ -1,0 +1,73 @@
+{
+  "started": "2026-12-02T09:50:43.587Z",
+  "finished": "2026-12-02T09:51:21.550Z",
+  "protocol": "Aave V3 (official Base Sepolia market, bgd-labs/aave-address-book AaveV3BaseSepolia)",
+  "addresses": {
+    "aaveOracle": "0x943b0dE18d4abf4eF02A85912F8fc07684C141dF",
+    "baseDeployBlock": 66415196,
+    "lasnaDeployBlock": 9765659,
+    "oracle": "0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC",
+    "pool": "0x8bAB6d1b75f19e9eD9fCe8b9BD338844fF79aE27",
+    "protector": "0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501",
+    "reactiveRepay": "0x1F8A235387763A67E4f293E1bDFC65E149437120",
+    "receiver": "0xE62D2B4Aba165fc05AE32A4c89e18B7A7b3B4a34",
+    "usdc": "0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f",
+    "usdcVariableDebt": "0xFB3e85601b7fEb3691bbb8779Ef0E1069E347204",
+    "borrower": "0x6bf3015163467530b825e1167D63058c78C3e9Dc",
+    "xlmflowOracle": "0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC"
+  },
+  "position": {
+    "collateral": "WETH",
+    "supplied": "3000000000000000",
+    "debtAsset": "USDC (variable)"
+  },
+  "trigger": "1700000000",
+  "origin": {
+    "version": "98",
+    "block": 66416046,
+    "tx": "0x3c11d5b63f1fbf23dcdf1517601cdfea568a3482e7a1d7fa00a7c23f246b5684",
+    "ts": 1796205078,
+    "link": "https://sepolia.basescan.org/tx/0x3c11d5b63f1fbf23dcdf1517601cdfea568a3482e7a1d7fa00a7c23f246b5684"
+  },
+  "request": {
+    "tx": "0x0357d17e95d7afe731a4dee54fb86d3467e06f07a671a4b5dd600bd66850307f",
+    "block": 9765788,
+    "link": "https://lasna.reactscan.net/tx/0x0357d17e95d7afe731a4dee54fb86d3467e06f07a671a4b5dd600bd66850307f"
+  },
+  "callback": {
+    "tx": "0x5b383585f50ef812f330059d9487a3a4907b9fd3447857dfbdc8bed9a705b918",
+    "block": 66416054,
+    "ts": 1796205079,
+    "from": "0xf9f61c1d3325e2d4abb55dd9e0db84f7a0d914b0",
+    "to": "0x476f44b11f5c942c58f4c8e3d0300e5710743585",
+    "status": "success",
+    "link": "https://sepolia.basescan.org/tx/0x5b383585f50ef812f330059d9487a3a4907b9fd3447857dfbdc8bed9a705b918",
+    "blocks": 8,
+    "seconds": 1
+  },
+  "skipped": null,
+  "event": {
+    "amount": "436112",
+    "debtBefore": "3270829",
+    "debtAfter": "2834717"
+  },
+  "healthFactor": {
+    "before": "1299999712237865782",
+    "after": "1500000442123118119",
+    "reserveAfter": "1199302"
+  },
+  "aaveBefore": {
+    "totalCollateralBase": "500127007",
+    "totalDebtBase": "327006193",
+    "healthFactor": "1299999709638526631",
+    "variableDebt": "3270829",
+    "reserve": "1635414"
+  },
+  "aaveAfter": {
+    "totalCollateralBase": "500127008",
+    "totalDebtBase": "283405221",
+    "healthFactor": "1500000442123118119",
+    "variableDebt": "2834717",
+    "reserve": "1199302"
+  }
+}

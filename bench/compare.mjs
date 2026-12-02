@@ -15,6 +15,9 @@
  *
  *   node bench/compare.mjs
  *   COMPARE_REPS='[{"period":30,"phase":0.5}]' GAP_S=10 node bench/compare.mjs
+ *   COMPARE_REPS='[{"period":2,"phase":0.25,"gap":6}, …]'   # per-repetition gap between the drops
+ *
+ * The schedule (every repetition's period, phase and gap) is written to schedule.json before the first drop.
  *
  * Output: bench/results/<date>-compare/{reps.json, summary.md}
  */
@@ -269,11 +272,12 @@ async function armResult(arm, drop1, drop2, lasnaFrom) {
 }
 
 async function repetition(i, cfg) {
-  log(`── repetition ${i + 1}: keeper period ${cfg.period} s, phase ${cfg.phase}`);
+  log(`── repetition ${i + 1}: keeper period ${cfg.period} s, phase ${cfg.phase}, gap ${cfg.gap ?? P.gapS} s`);
   await reset();
   const lasnaFrom = Number(await lasnaPub.getBlockNumber()) - 5;
   const t1 = Date.now() + P.leadS * 1000;
-  const t2 = t1 + P.gapS * 1000;
+  const gapS = cfg.gap ?? P.gapS;
+  const t2 = t1 + gapS * 1000;
   // The keeper's clock is fixed before the drops: its first poll after drop 1 is (1 − phase) × period after t1.
   const firstTickAt = t1 - cfg.phase * cfg.period * 1000;
   const keeper = startKeeper({ period: cfg.period, firstTickAt, fromBlock: (await basePub.getBlockNumber()) + 1n });
@@ -289,6 +293,7 @@ async function repetition(i, cfg) {
   const [r, k] = await Promise.all([armResult(ARMS.reactive, drop1, drop2, lasnaFrom), armResult(ARMS.keeper, drop1, drop2, lasnaFrom)]);
   return {
     repetition: i + 1,
+    gapPlannedS: gapS,
     keeper: { period: cfg.period, phase: cfg.phase, firstPollAfterDrop1S: (1 - cfg.phase) * cfg.period, polls: keeper.acts.map((a) => ({ ...a, pollAt: new Date(a.pollAt).toISOString() })) },
     drop1: { ...drop1, scheduledAt: new Date(drop1.scheduledAt).toISOString(), sentAt: new Date(drop1.sentAt).toISOString() },
     drop2: { ...drop2, scheduledAt: new Date(drop2.scheduledAt).toISOString(), sentAt: new Date(drop2.sentAt).toISOString() },
@@ -302,6 +307,12 @@ async function repetition(i, cfg) {
 
 const started = now();
 log(`comparison on ${M.base.name}: borrower ${BORROWER}, reactive vault ${ARMS.reactive.vault}, keeper vault ${ARMS.keeper.vault}`);
+const dir = outDir(`${started.slice(0, 10)}-compare${process.env.RUN_SUFFIX ?? ""}`);
+// Published before the first drop: what will run, in which order.
+fs.writeFileSync(
+  path.join(dir, "schedule.json"),
+  json({ writtenAt: now(), parameters: P, repetitions: REPS.map((c, i) => ({ repetition: i + 1, period: c.period, phase: c.phase, gap: c.gap ?? P.gapS, firstPollAfterDrop1S: (1 - c.phase) * c.period })) }),
+);
 await prepare();
 const reps = [];
 for (const [i, cfg] of REPS.entries()) {
@@ -313,7 +324,6 @@ for (const [i, cfg] of REPS.entries()) {
   }
 }
 
-const dir = outDir(`${started.slice(0, 10)}-compare${process.env.RUN_SUFFIX ?? ""}`);
 fs.writeFileSync(path.join(dir, "reps.json"), json({ started, finished: now(), parameters: P, repetitions: REPS, borrower: BORROWER, vaults: { reactive: ARMS.reactive.vault, keeper: ARMS.keeper.vault, keeperWallet: KEEPER_FIXTURE.keeper }, reps }));
 
 const link = (chain, h) => (h ? `[${h.slice(0, 10)}…](${txLink(chain, h)})` : "—");
@@ -326,6 +336,44 @@ const fate = (a) =>
       : `stayed above 120% (${pct(a.ratioAtDrop2)}% at drop 2)`;
 const fin = (a) => (a.final.open ? `debt ${usd(a.final.debt)}, reserve ${usd(a.final.reserve)}, ${pct(a.final.ratioBps)}%` : "closed by liquidation");
 const ok = reps.filter((r) => !r.failed);
+const groups = new Map();
+for (const r of ok) {
+  const k = `${r.keeper.period} s · phase ${r.keeper.phase} · gap ${r.gapPlannedS ?? P.gapS} s`;
+  groups.set(k, [...(groups.get(k) ?? []), r]);
+}
+const above = (a) => !a.reachedLiquidationThreshold && !a.liquidation.liquidated;
+const q = (xs, f) => {
+  if (!xs.length) return "—";
+  const v = [...xs].sort((a, b) => a - b);
+  const i = (v.length - 1) * f;
+  const lo = Math.floor(i);
+  return (v[lo] + (v[Math.ceil(i)] - v[lo]) * (i - lo)).toFixed(1);
+};
+const lat = (arm) => {
+  const xs = ok.map((r) => r.arms[arm].firstRepayAfterDrop1).filter(Boolean);
+  return { n: xs.length, b: xs.map((x) => x.blocksAfterDrop), s: xs.map((x) => x.secondsAfterDrop) };
+};
+const LR = lat("reactive");
+const LK = lat("keeper");
+const aggregate = `## By configuration
+
+| Keeper config | Runs | Reactive above 120% at drop 2 | Keeper above 120% at drop 2 | Keeper reached the threshold | Keeper liquidated (receipt confirmed) | Reactive liquidated |
+|---|---|---|---|---|---|---|
+${[...groups.entries()]
+  .map(([k, rs]) => `| ${k} | ${rs.length} | ${rs.filter((r) => above(r.arms.reactive)).length}/${rs.length} | ${rs.filter((r) => above(r.arms.keeper)).length}/${rs.length} | ${rs.filter((r) => r.arms.keeper.reachedLiquidationThreshold).length} | ${rs.filter((r) => r.arms.keeper.liquidation.liquidated).length} | ${rs.filter((r) => r.arms.reactive.liquidation.liquidated).length} |`)
+  .join("\n")}
+| **All** | ${ok.length} | ${ok.filter((r) => above(r.arms.reactive)).length}/${ok.length} | ${ok.filter((r) => above(r.arms.keeper)).length}/${ok.length} | ${ok.filter((r) => r.arms.keeper.reachedLiquidationThreshold).length} | ${ok.filter((r) => r.arms.keeper.liquidation.liquidated).length} | ${ok.filter((r) => r.arms.reactive.liquidation.liquidated).length} |
+
+Failed repetitions: ${reps.length - ok.length}.
+
+| First repay after drop 1 | Samples | p50 blocks | p95 blocks | p50 s | p95 s |
+|---|---|---|---|---|---|
+| Reactive | ${LR.n} of ${ok.length} | ${q(LR.b, 0.5)} | ${q(LR.b, 0.95)} | ${q(LR.s, 0.5)} | ${q(LR.s, 0.95)} |
+| Keeper | ${LK.n} of ${ok.length} | ${q(LK.b, 0.5)} | ${q(LK.b, 0.95)} | ${q(LK.s, 0.5)} | ${q(LK.s, 0.95)} |
+
+Quantiles by linear interpolation; with these sample sizes p95 is close to the maximum. Samples count only repetitions where that arm repaid after drop 1 before the observation ended (a keeper loan liquidated first has none). Seconds are Base Sepolia block timestamps (1 s resolution), measured the same way for both arms: repay block − drop 1 block.
+
+`;
 const md = `# Reactive Network vs polling keeper, ${started.slice(0, 10)}
 
 Two identical loans for borrower \`${BORROWER}\`: 1 mCOL against 1,000 mUSD, reserve 300 mUSD, repay limit 300 mUSD per call, trigger $${usd(P.trigger)}, target 150%.
@@ -340,20 +388,22 @@ Run with \`node bench/compare.mjs\`. Raw data: [reps.json](reps.json).
 | Parameter | Value |
 |---|---|
 | Start price, drop 1, drop 2 | $${usd(P.start)} → $${usd(P.drop1)} (hits the trigger: 135%) → $${usd(P.drop2)} (a loan not yet repaid falls to 115%, under 120%) |
-| Drop schedule | drop 1 at arm time + ${P.leadS} s, drop 2 ${P.gapS} s after drop 1 (wall clock; inclusion blocks below) |
+| Drop schedule | drop 1 at arm time + ${P.leadS} s, drop 2 after the repetition's planned gap (default ${P.gapS} s; see [schedule.json](schedule.json)), wall clock; the blocks they were mined in are below |
 | Keeper schedule | polls every *period* seconds on a clock fixed before the drops: first poll after drop 1 at (1 − phase) × period |
 | Liquidator | right after drop 2 lands, checks \`isLiquidatable\` on both loans and sends \`liquidate\` when true |
 | Observation | ${P.tailS} s after drop 2 |
 
 ## Results
 
-| # | Keeper period / first poll after drop 1 | Drops (blocks / s apart) | Reactive: first repay after drop 1 | Keeper: first repay after drop 1 | Reactive at drop 2 | Keeper at drop 2 | Reactive final | Keeper final |
+${groups.size > 1 ? aggregate : ""}## Every repetition
+
+| # | Keeper period / phase / first poll after drop 1 | Planned gap · drops mined (blocks / s apart) | Reactive: first repay after drop 1 | Keeper: first repay after drop 1 | Reactive at drop 2 | Keeper at drop 2 | Reactive final | Keeper final |
 |---|---|---|---|---|---|---|---|---|
 ${reps
   .map((r) =>
     r.failed
       ? `| ${r.repetition} | ${r.keeper.period} s | failed: ${r.failed} | | | | | | |`
-      : `| ${r.repetition} | ${r.keeper.period} s / ${r.keeper.firstPollAfterDrop1S} s | ${r.gapBlocks} / ${r.gapSeconds} | ${first(r.arms.reactive)} | ${first(r.arms.keeper)} | ${fate(r.arms.reactive)} | ${fate(r.arms.keeper)} | ${fin(r.arms.reactive)} | ${fin(r.arms.keeper)} |`,
+      : `| ${r.repetition} | ${r.keeper.period} s / ${r.keeper.phase} / ${r.keeper.firstPollAfterDrop1S} s | ${r.gapPlannedS ?? P.gapS} s · ${r.gapBlocks} / ${r.gapSeconds} | ${first(r.arms.reactive)} | ${first(r.arms.keeper)} | ${fate(r.arms.reactive)} | ${fate(r.arms.keeper)} | ${fin(r.arms.reactive)} | ${fin(r.arms.keeper)} |`,
   )
   .join("\n")}
 

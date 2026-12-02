@@ -1,0 +1,102 @@
+{
+  "writtenAt": "2026-12-02T09:28:48.041Z",
+  "parameters": {
+    "start": "1650000000",
+    "drop1": "1350000000",
+    "drop2": "1150000000",
+    "gapS": 10,
+    "leadS": 15,
+    "tailS": 25,
+    "collateral": "1000000000000000000",
+    "debt": "1000000000",
+    "reserve": "300000000",
+    "limit": "300000000",
+    "trigger": "1350000000"
+  },
+  "repetitions": [
+    {
+      "repetition": 1,
+      "period": 2,
+      "phase": 0.25,
+      "gap": 6,
+      "firstPollAfterDrop1S": 1.5
+    },
+    {
+      "repetition": 2,
+      "period": 12,
+      "phase": 0.25,
+      "gap": 6,
+      "firstPollAfterDrop1S": 9
+    },
+    {
+      "repetition": 3,
+      "period": 2,
+      "phase": 0.75,
+      "gap": 6,
+      "firstPollAfterDrop1S": 0.5
+    },
+    {
+      "repetition": 4,
+      "period": 12,
+      "phase": 0.75,
+      "gap": 6,
+      "firstPollAfterDrop1S": 3
+    },
+    {
+      "repetition": 5,
+      "period": 2,
+      "phase": 0.25,
+      "gap": 15,
+      "firstPollAfterDrop1S": 1.5
+    },
+    {
+      "repetition": 6,
+      "period": 12,
+      "phase": 0.25,
+      "gap": 15,
+      "firstPollAfterDrop1S": 9
+    },
+    {
+      "repetition": 7,
+      "period": 2,
+      "phase": 0.75,
+      "gap": 15,
+      "firstPollAfterDrop1S": 0.5
+    },
+    {
+      "repetition": 8,
+      "period": 12,
+      "phase": 0.75,
+      "gap": 15,
+      "firstPollAfterDrop1S": 3
+    },
+    {
+      "repetition": 9,
+      "period": 2,
+      "phase": 0.25,
+      "gap": 6,
+      "firstPollAfterDrop1S": 1.5
+    },
+    {
+      "repetition": 10,
+      "period": 12,
+      "phase": 0.25,
+      "gap": 6,
+      "firstPollAfterDrop1S": 9
+    },
+    {
+      "repetition": 11,
+      "period": 2,
+      "phase": 0.75,
+      "gap": 6,
+      "firstPollAfterDrop1S": 0.5
+    },
+    {
+      "repetition": 12,
+      "period": 12,
+      "phase": 0.75,
+      "gap": 6,
+      "firstPollAfterDrop1S": 3
+    }
+  ]
+}

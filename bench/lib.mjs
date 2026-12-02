@@ -118,19 +118,32 @@ const DEFAULTS = {
   BORROWER: { account: "xlmflow-bench", password: path.join(os.homedir(), ".foundry", "xlmflow-bench.password") },
 };
 
+function keyOf(role) {
+  const key = process.env[`${role}_PRIVATE_KEY`];
+  if (key) return key;
+  const name = process.env[`${role}_ACCOUNT`] ?? DEFAULTS[role]?.account;
+  const pwFile = process.env[`${role}_PASSWORD_FILE`] ?? DEFAULTS[role]?.password;
+  if (!name || !pwFile) throw new Error(`Set ${role}_PRIVATE_KEY, or ${role}_ACCOUNT and ${role}_PASSWORD_FILE`);
+  const json = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".foundry", "keystores", name), "utf8"));
+  return decryptKeystore(json, fs.readFileSync(pwFile, "utf8").trim());
+}
+const walletOf = (key) =>
+  createWalletClient({ account: privateKeyToAccount(key, { nonceManager }), chain: base, transport: http(process.env.BASE_WRITE_RPC ?? "https://sepolia.base.org") });
+
 /** A wallet client for a role, with a local nonce manager so concurrent sends from one account never collide. */
 export function signer(role) {
-  let key = process.env[`${role}_PRIVATE_KEY`];
-  if (!key) {
-    const name = process.env[`${role}_ACCOUNT`] ?? DEFAULTS[role]?.account;
-    const pwFile = process.env[`${role}_PASSWORD_FILE`] ?? DEFAULTS[role]?.password;
-    if (!name || !pwFile) throw new Error(`Set ${role}_PRIVATE_KEY, or ${role}_ACCOUNT and ${role}_PASSWORD_FILE`);
-    const json = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".foundry", "keystores", name), "utf8"));
-    key = decryptKeystore(json, fs.readFileSync(pwFile, "utf8").trim());
-  }
-  const account = privateKeyToAccount(key, { nonceManager });
-  key = undefined;
-  return createWalletClient({ account, chain: base, transport: http(process.env.BASE_WRITE_RPC ?? "https://sepolia.base.org") });
+  return walletOf(keyOf(role));
+}
+
+/**
+ * `n` throwaway testnet wallets derived from a role's key: keccak256(key ‖ label ‖ i). Deterministic, so a rerun finds
+ * the same wallets; nothing is written to disk and no key is printed. Used for multi-borrower fixtures.
+ */
+export function derivedSigners(role, n, label) {
+  const root = keyOf(role);
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(walletOf(keccak256(`${root}${Buffer.from(`${label}:${i}`).toString("hex")}`)));
+  return out;
 }
 
 /** Sends a contract write; resolves to the tx hash as soon as the node accepts it. */

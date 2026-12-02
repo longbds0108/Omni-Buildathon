@@ -17,6 +17,49 @@ LendingVault ──RouteUpdated(borrower,       mirrors every borrower's trigger
 
 Each run is joined across chains by **oracle version + origin tx hash**: `PriceUpdated` → `RepayRequested` → `AutoRepaid` or `CallbackSkipped`.
 
+## One price update, nine loans, two callbacks (2 Dec 2026)
+
+Each run: ten fixture loans in the production vault, 1 mCOL against 1,100 mUSD, every rule mirrored on Lasna (`triggerOf`) before the price moves; then **one** price update from $1,900 to $1,500. Nine loans are eligible; ReactiveRepay cuts a batch every 8 borrowers, so the same update produces **two callbacks**. All transactions are linked by origin tx hash + oracle version + borrower; callbacks are sent by Reactive's callback operator through the callback proxy.
+
+| Run | Price update (Base Sepolia) | Lasna tx (9 × RepayRequested) | Callback #1 | Callback #2 | Loans passing every check |
+|---|---|---|---|---|---|
+| 1 | v56 [0x28fa7af7…](https://sepolia.basescan.org/tx/0x28fa7af783e996dd76db7da5fddf1f041837038f5fa96a93bbb5b247e8e3e97e) | [0xe0c381da…](https://lasna.reactscan.net/tx/0xe0c381da9858f684118b8f91ed3e2c5b772a4a84fce86af828b821f24462fe7a) | [0x4f813885…](https://sepolia.basescan.org/tx/0x4f813885265325a59b01fb0839c2bff1e0a5399ef20c9b06cc0d612ebde42bce) 8 loans, +8 blocks / 2 s | [0xa8e2523c…](https://sepolia.basescan.org/tx/0xa8e2523cf0d38a732af24ce02e80d3888d7fd42c1d3461d110dfa504fb4ec27a) 1 loan, +9 blocks / 2 s | 10/10 |
+| 2 | v58 [0xaccc5511…](https://sepolia.basescan.org/tx/0xaccc551138d24d9bc8adf449d97e056a2dbd1c8c83a063fbe6504d9c3e3e578f) | [0x1bbd6050…](https://lasna.reactscan.net/tx/0x1bbd60502efb67609e4d138d4be5016f0262c138d6b2b3647de9cb3fa8c9c800) | [0xc8a5ce4d…](https://sepolia.basescan.org/tx/0xc8a5ce4d732fa979723fb6f2bee332101d017ad82ec9afcdec0e720da0757a07) 8 loans, +3 blocks / 1 s | [0xab6c9fd9…](https://sepolia.basescan.org/tx/0xab6c9fd914a229190fa6efe3597b71e5d6bba222ba9f4db54fcfd9a11da0f2af) 1 loan, +4 blocks / 1 s | 10/10 |
+| 3 | v60 [0x39c5fb90…](https://sepolia.basescan.org/tx/0x39c5fb901dde9e7ccd049747f1e56df14a5456b7d02097c313b442bd72c30bc4) | [0xe3e9ec34…](https://lasna.reactscan.net/tx/0xe3e9ec34554ac08266d4ca0c73505b18c0145e9a7089e11ae4833a361b156f2f) | [0xdc76a62d…](https://sepolia.basescan.org/tx/0xdc76a62d5ac26fa00ce0434cb0ce10f125058322e2e940f169335d8ebf011e8a) 8 loans, +7 blocks / 2 s | [0x01eee81e…](https://sepolia.basescan.org/tx/0x01eee81e00db05baa9d8647ea35498050e8978451591309cc4512f493251e353) 1 loan, +8 blocks / 2 s | 10/10 |
+
+Every run, every loan (identical in all three runs; [per-loan table with explorer links](bench/results/2026-12-02-multi/summary.md), [borrowers.csv](bench/results/2026-12-02-multi/borrowers.csv)):
+
+| Loans | Trigger | Reserve | Cap | Repaid | Debt | Ratio at $1,500 | Reserve after |
+|---|---|---|---|---|---|---|---|
+| 7 | $1,600 | 300 | 300 | 100 | 1,100 → 1,000 | 136.36% → 150.00% | 200 |
+| 1, reserve-limited | $1,600 | 40 | 300 | **40** (the whole reserve) | 1,100 → 1,060 | 136.36% → 141.50% | 0 |
+| 1, cap-limited | $1,600 | 300 | 60 | **60** | 1,100 → 1,040 | 136.36% → 144.23% | 240 |
+| 1, out of trigger | $1,400 | 300 | 300 | none: in no request and no callback | 1,100 → 1,100 | 136.36% → 136.36% | 300 |
+
+Checked per loan from the receipts and the contract state: requested and answered exactly once, repay = min(gap to 150%, reserve, cap), debt and reserve moved by exactly the repay, no reserve overdrawn; the short reserve did not change anyone else's repay. If Basescan shows a bot check, the same Base Sepolia transactions are on Blockscout, e.g. run 1: [price](https://base-sepolia.blockscout.com/tx/0x28fa7af783e996dd76db7da5fddf1f041837038f5fa96a93bbb5b247e8e3e97e), [callback #1](https://base-sepolia.blockscout.com/tx/0x4f813885265325a59b01fb0839c2bff1e0a5399ef20c9b06cc0d612ebde42bce), [callback #2](https://base-sepolia.blockscout.com/tx/0xa8e2523cf0d38a732af24ce02e80d3888d7fd42c1d3461d110dfa504fb4ec27a).
+
+**Keeper comparison, 12 more repetitions** ([summary](bench/results/2026-12-02-compare-grid/summary.md), schedule published before the first drop in [schedule.json](bench/results/2026-12-02-compare-grid/schedule.json)). Same two-loan setup as below (identical start, same oracle and price path, same `autoRepay`), keeper polling 2 s and 12 s, polling phase 0.25 and 0.75, and 6 s or 15 s between the drops:
+
+| Keeper config | Runs | Reactive loan above 120% at drop 2 | Keeper loan above 120% at drop 2 | Keeper loan liquidated (receipt confirmed) |
+|---|---|---|---|---|
+| 2 s, phase 0.25, 6 s gap | 2 | 2/2 | 0/2 | 2 |
+| 12 s, phase 0.25, 6 s gap | 2 | 2/2 | 0/2 | 2 |
+| 2 s or 12 s, phase 0.75, 6 s gap | 4 | 4/4 | 4/4 | 0 |
+| 2 s or 12 s, either phase, 15 s gap | 4 | 4/4 | 4/4 | 0 |
+| **All** | **12** | **12/12** | **8/12** | **4** |
+
+First repay after drop 1, measured the same way for both (repay block − drop 1 block, Base Sepolia): Reactive p50 7.5 blocks / 1.5 s, p95 9 blocks / 2 s (12 samples); keeper p50 23.5 blocks / 5 s, p95 43.2 blocks / 8.2 s (8 samples; the 4 liquidated runs have none). Linear interpolation on small samples. With a 6 s gap, even a 2 s keeper lost the loan when its first poll came 1.5 s after the drop; with a 15 s gap every keeper kept up. No Reactive loan was ever liquidatable.
+
+**External lending: an Aave V3 position** ([summary](bench/results/2026-12-02-aave/summary.md)). The official Aave V3 Base Sepolia market (pool `0x8bAB6d1b75f19e9eD9fCe8b9BD338844fF79aE27`, from bgd-labs/aave-address-book). A throwaway wallet supplied 0.003 WETH and borrowed USDC to a health factor of 1.30, set a $1,700 trigger on the xlmflow PriceOracle and deposited a USDC reserve into `AaveProtector` (`contracts/src/integrations/AaveProtector.sol`), which reuses the unchanged ReactiveRepay and RepayReceiver code.
+
+| Step | Chain | What the chain shows | Tx |
+|---|---|---|---|
+| `PriceUpdated` v98, $1,650 | Base Sepolia | at or under the $1,700 trigger | [0x3c11d5b6…](https://sepolia.basescan.org/tx/0x3c11d5b63f1fbf23dcdf1517601cdfea568a3482e7a1d7fa00a7c23f246b5684) |
+| `RepayRequested` | Reactive Lasna | the Aave route's ReactiveRepay `0x1F8A…7120` | [0x0357d17e…](https://lasna.reactscan.net/tx/0x0357d17e95d7afe731a4dee54fb86d3467e06f07a671a4b5dd600bd66850307f) |
+| Callback → `Pool.repay(USDC, onBehalfOf = borrower)` | Base Sepolia | Aave's own `Repay` event: **0.436112 USDC** repaid by AaveProtector for the borrower; variable debt 3.270829 → 2.834717 USDC; health factor **1.30 → 1.50** (read back with `getUserAccountData`); 8 blocks after the price | [0x5b383585…](https://sepolia.basescan.org/tx/0x5b383585f50ef812f330059d9487a3a4907b9fd3447857dfbdc8bed9a705b918) |
+
+Assumption: the trigger is the xlmflow PriceOracle; Aave values the position with its own oracle (Chainlink ETH/USD), which a stress price does not move. The demo proves the authenticated callback repays real Aave debt and raises the Aave health factor.
+
 ## Verify it in two minutes
 
 Everything below is on the live testnet deployment and links to the explorers. Transactions are joined by event data (origin tx hash + oracle version + borrower, all indexed), never by time.
@@ -74,11 +117,14 @@ A keeper that polls faster than the gap between drops also saves the loan here; 
 **Run it again.** `loops.mjs` and `compare.mjs` push prices with `setPrice`, so the operator must be the oracle owner: on this deployment that is the demo wallet; anyone can redeploy with `contracts/deploy.sh` and be the owner of their own copy. Signers come from the environment (a Foundry keystore with a password file, or `*_PRIVATE_KEY`); nothing in the repo holds a key.
 
 ```bash
-cd contracts && forge test                     # 46 tests, including late, repeated and reordered callbacks
+cd contracts && forge test                     # 54 tests: 46 core + 8 for the Aave adapter
 DEPLOY_TAG=testnet forge script script/DeployKeeperFixture.s.sol --rpc-url https://sepolia.base.org --broadcast --account <owner>   # once, for the comparison
 cd ../bench && npm install
 OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> node loops.mjs                     # 20 runs → bench/results/<date>-loops/
 OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> BORROWER_ACCOUNT=<keystore> BORROWER_PASSWORD_FILE=<file> node compare.mjs   # → bench/results/<date>-compare/
+node multi.mjs                                 # 3 runs, ten derived fixture wallets → bench/results/<date>-multi/ (node multi.mjs --cleanup closes them)
+COMPARE_REPS='[{"period":2,"phase":0.25,"gap":6}, …]' RUN_SUFFIX=-grid node compare.mjs
+STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol …  &&  node aave.mjs   # Aave V3 fixture and demo
 ```
 
 ## Buildathon submission
@@ -112,11 +158,13 @@ OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> BORROWER_ACCOUNT=<keys
 |---|---|
 | `contracts/` | Foundry project: contracts, tests, deploy scripts, manifest builder |
 | `frontend/` | Vite homepage (`/`), docs (`/docs/`) and React + TypeScript + viem + wagmi/RainbowKit dashboard (`/app/`) |
-| `bench/` | Testnet benchmarks: `loops.mjs` (full-loop latency), `compare.mjs` (Reactive vs polling keeper), results in `bench/results/` |
+| `bench/` | Testnet benchmarks: `loops.mjs` (full-loop latency), `multi.mjs` (one update, many loans, two callbacks), `compare.mjs` (Reactive vs polling keeper), `aave.mjs` (Aave V3 position); results in `bench/results/` |
+| `contracts/src/integrations/AaveProtector.sol` | Aave V3 adapter: same route and callback contracts, repays Aave debt on the borrower's behalf |
 | `media/xlmflow-demo.mp4` | The demo video |
 | `docs/demo-video.md` | Shot list of the recorded demo video |
 | `docs/video-script.md` | Script for a second video: Reactive vs polling keeper |
 | `docs/dorahacks-update.md` | Update text for the DoraHacks build page |
+| `docs/dorahacks-multi.md` | Draft: multi-position execution, keeper grid and Aave evidence |
 | `XLMFLOW_MVP.md` | The original build brief |
 
 ## Contracts
@@ -162,7 +210,7 @@ OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> BORROWER_ACCOUNT=<keys
 
 ```bash
 cd contracts
-forge test            # 46 tests, including a 256-run fuzz of the repay bounds
+forge test            # 54 tests (46 core, 8 Aave adapter), including a 256-run fuzz of the repay bounds
 ```
 
 Covers: price above, at and below the trigger; wrong chain, emitter, topic and log shape, forged route logs; unauthorised `react`; wrong proxy and wrong injected sender; duplicate request and duplicate callback; out-of-order and stale callbacks; protection off; **each borrower's own trigger, changed without a redeploy**; a lagging route overridden by the vault's own rule; the 32-loan cap; batches split at 8 and within the gas limit; reconfiguration and reopen; zero debt, limit below the gap, empty reserve; reserve isolation; decimal precision; liquidity books; **liquidation rules, bonus math and a stale-price guard**; **the same crash on a protected and an unprotected loan**; Chainlink sync (decimals, stale, invalid answer); the ±40% stress bound; the faucet cooldown. **Late and repeated callbacks:** a manual partial repay while the callback is in flight (the vault repays only the gap left), a manual repay back to safety (skipped), liquidation, reserve withdrawal or loan closure before the callback lands (skipped, nothing moves), a short reserve shared by two requests (spent once, never overdrawn), two close requests delivered newest first (debited once), the same callback delivered three times and the same borrower twice in one batch (repaid once). Each checks debt, reserve, position state and the vault's books, not only events. `test_AcceptanceScenario` replays the brief: $1,800 → 180%; $1,400 → 140%, no request; $1,350 → request, repay 100 mUSD, debt 900, reserve 50, back to 150%.
@@ -243,6 +291,9 @@ Deployed on 29 Nov 2026. The full manifest, with every deploy and funding transa
 | Demo loan, protected (also oracle owner) | Base Sepolia | `0xF9642B695D4DDf58599c953a791F94c2e96b6a57` |
 | Demo loan, unprotected | Base Sepolia | `0x7a7029FfC5C29Dd41FEa7b03d8BBfaCB844caF2D` |
 | Keeper comparison vault (benchmark fixture only, receiver = keeper wallet) | Base Sepolia | [`0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375`](https://sepolia.basescan.org/address/0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375) |
+| AaveProtector (Aave V3 adapter, fixture) | Base Sepolia | [`0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501`](https://sepolia.basescan.org/address/0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501) |
+| ReactiveRepay for the Aave route (same code) | Reactive Lasna | [`0x1F8A235387763A67E4f293E1bDFC65E149437120`](https://lasna.reactscan.net/address/0x1F8A235387763A67E4f293E1bDFC65E149437120) |
+| RepayReceiver for the Aave route (same code) | Base Sepolia | [`0xE62D2B4Aba165fc05AE32A4c89e18B7A7b3B4a34`](https://sepolia.basescan.org/address/0xE62D2B4Aba165fc05AE32A4c89e18B7A7b3B4a34) |
 
 Earlier deployments (17 and 18 Nov 2026, single-borrower design) are archived in `contracts/deployments/testnet-2026-11-17/` and `contracts/deployments/testnet-2026-11-18/`.
 
