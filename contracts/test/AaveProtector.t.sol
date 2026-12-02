@@ -52,7 +52,7 @@ contract AaveProtectorTest is Test {
         vm.etch(SYSTEM, type(MockSystemContract).runtimeCode);
         sys = MockSystemContract(payable(SYSTEM));
         proxy = new MockCallbackProxy();
-        reactive = new ReactiveRepay(BASE_SEPOLIA, address(oracle), address(protector), BASE_SEPOLIA, 1_000_000);
+        reactive = new ReactiveRepay(BASE_SEPOLIA, address(oracle), address(protector), BASE_SEPOLIA, 1_000_000, address(0), 0);
         receiver = new RepayReceiver(address(proxy), address(reactive), LendingVault(address(protector)));
         protector.setReceiver(address(receiver));
         reactive.setRecipient(address(receiver));

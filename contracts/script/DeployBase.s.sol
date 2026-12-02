@@ -6,6 +6,12 @@ import { TestToken } from "../src/TestToken.sol";
 import { PriceOracle, IAggregatorV3 } from "../src/PriceOracle.sol";
 import { LendingVault } from "../src/LendingVault.sol";
 
+interface IChainlinkProxy {
+    function aggregator() external view returns (address);
+    function phaseId() external view returns (uint16);
+    function decimals() external view returns (uint8);
+}
+
 /// @notice Step 1, Base Sepolia: faucet tokens, the oracle on Chainlink ETH/USD, the vault with 100,000 mUSD of
 ///         liquidity, and two funded demo wallets (one will be protected, one not).
 contract DeployBase is DeployStep {
@@ -18,7 +24,16 @@ contract DeployBase is DeployStep {
         address protectedDemo = vm.envOr("DEMO_BORROWER", deployer);
         address unprotectedDemo = vm.envOr("DEMO_UNPROTECTED", address(0));
         address feed = vm.envOr("PRICE_FEED", block.chainid == BASE_SEPOLIA ? ETH_USD_FEED : address(0));
-        if (feed != address(0)) _requireCode(feed, "price feed");
+        address aggregator;
+        uint16 phaseId;
+        if (feed != address(0)) {
+            _requireCode(feed, "price feed");
+            // ReactiveRepay subscribes to the aggregator's AnswerUpdated and converts its round id with the proxy's phase.
+            require(IChainlinkProxy(feed).decimals() == 8, "feed must have 8 decimals");
+            aggregator = IChainlinkProxy(feed).aggregator();
+            phaseId = IChainlinkProxy(feed).phaseId();
+            _requireCode(aggregator, "feed aggregator");
+        }
         uint256 deployBlock = block.number;
 
         vm.startBroadcast();
@@ -47,6 +62,8 @@ contract DeployBase is DeployStep {
         vm.serializeAddress(k, "borrower", protectedDemo);
         vm.serializeAddress(k, "unprotected", unprotectedDemo);
         vm.serializeAddress(k, "priceFeed", feed);
+        vm.serializeAddress(k, "feedAggregator", aggregator);
+        vm.serializeUint(k, "feedPhaseId", phaseId);
         vm.serializeAddress(k, "collateral", address(col));
         vm.serializeAddress(k, "musd", address(musd));
         vm.serializeAddress(k, "oracle", address(oracle));

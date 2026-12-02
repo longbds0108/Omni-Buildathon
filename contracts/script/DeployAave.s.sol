@@ -58,8 +58,15 @@ contract DeployAave is DeployStep {
         string memory a = _read("aave");
         uint256 deployBlock = block.number;
         vm.startBroadcast();
+        string memory b = _read("base");
         ReactiveRepay r = new ReactiveRepay(
-            BASE_SEPOLIA, vm.parseJsonAddress(a, ".oracle"), vm.parseJsonAddress(a, ".protector"), BASE_SEPOLIA, 1_000_000
+            BASE_SEPOLIA,
+            vm.parseJsonAddress(a, ".oracle"),
+            vm.parseJsonAddress(a, ".protector"),
+            BASE_SEPOLIA,
+            1_000_000,
+            vm.parseJsonAddress(b, ".feedAggregator"),
+            uint16(vm.parseJsonUint(b, ".feedPhaseId"))
         );
         vm.stopBroadcast();
         vm.writeJson(_q(address(r)), _path("aave"), ".reactiveRepay");

@@ -73,6 +73,8 @@ const manifest = {
     musd: base.musd,
     oracle: base.oracle,
     priceFeed: base.priceFeed && !/^0x0{40}$/i.test(base.priceFeed) ? base.priceFeed : null,
+    feedAggregator: base.feedAggregator && !/^0x0{40}$/i.test(base.feedAggregator) ? base.feedAggregator : null,
+    feedPhaseId: base.feedPhaseId === undefined ? null : Number(base.feedPhaseId),
     vault: base.vault,
     receiver: receiver.receiver,
     callbackProxy: receiver.callbackProxy,

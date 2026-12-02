@@ -5,7 +5,7 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
 import { Math } from "@openzeppelin/contracts/utils/math/Math.sol";
-import { PriceOracle } from "./PriceOracle.sol";
+import { PriceOracle, IAggregatorV3 } from "./PriceOracle.sol";
 
 /// @title Collateralized loan with a borrower-funded repay reserve and real liquidation.
 /// @notice Zero interest, one collateral token, one stablecoin (mUSD). Under 120% anyone may liquidate a position:
@@ -24,6 +24,8 @@ contract LendingVault is Ownable {
     uint256 public constant LIQUIDATION_BPS = 12_000; // under 120% anyone may liquidate
     uint256 public constant LIQUIDATION_BONUS_BPS = 500; // liquidator receives debt value + 5% in collateral
     uint256 public constant PRICE_FRESHNESS = 15 minutes;
+    /// @notice A Chainlink round older than this is stale. The testnet feed's longest gap measured was 1,231 s.
+    uint256 public constant FEED_FRESHNESS = 1 hours;
 
     enum SkipReason {
         NoPosition,
@@ -34,7 +36,13 @@ contract LendingVault is Ownable {
         AlreadyPaid,
         ConfiguredAfterVersion,
         NothingToRepay,
-        ReserveEmpty
+        ReserveEmpty,
+        // Chainlink-sourced callbacks only (appended, so the reasons above keep their values):
+        NoFeed,
+        InvalidFeedAnswer,
+        StaleFeed,
+        NotLatestRound,
+        ConfiguredAfterRound
     }
 
     struct Position {
@@ -51,13 +59,19 @@ contract LendingVault is Ownable {
     IERC20 public immutable collateralToken;
     IERC20 public immutable musd;
     PriceOracle public immutable oracle;
+    /// @notice Chainlink ETH/USD proxy, the same one the PriceOracle syncs from (address(0) when there is none).
+    IAggregatorV3 public immutable feed;
 
     address public receiver;
     uint256 public liquidity;
     uint256 public totalReserves;
 
     mapping(address => Position) private _positions;
+    /// @notice Repaid ids per borrower: oracle versions and Chainlink proxy round ids (always >= 2^64), never colliding.
     mapping(address => mapping(uint256 => bool)) public paid;
+    /// @notice Block timestamp of the borrower's last open, rule change, close or liquidation: a Chainlink round must be
+    ///         newer than it, as an oracle version must be newer than `configVersion`.
+    mapping(address => uint256) public configuredAt;
 
     event ReceiverSet(address receiver);
     event LiquiditySeeded(address indexed from, uint256 amount, uint256 liquidity);
@@ -114,6 +128,7 @@ contract LendingVault is Ownable {
         collateralToken = collateralToken_;
         musd = musd_;
         oracle = oracle_;
+        feed = oracle_.feed();
     }
 
     /* ───────── Operator ───────── */
@@ -150,6 +165,7 @@ contract LendingVault is Ownable {
         p.debt = borrowAmount_;
         p.open = true;
         p.configVersion = Math.max(p.configVersion, version);
+        configuredAt[msg.sender] = block.timestamp;
         liquidity -= borrowAmount_;
 
         collateralToken.safeTransferFrom(msg.sender, address(this), collateralAmount_);
@@ -186,6 +202,7 @@ contract LendingVault is Ownable {
         p.maxRepayAmount = maxRepayAmount_;
         p.enabled = enabled_;
         p.configVersion = Math.max(p.configVersion, oracle.version());
+        configuredAt[msg.sender] = block.timestamp;
         emit ProtectionConfigured(msg.sender, triggerPriceE6_, maxRepayAmount_, enabled_, p.configVersion);
         emit RouteUpdated(msg.sender, triggerPriceE6_, enabled_);
     }
@@ -211,6 +228,7 @@ contract LendingVault is Ownable {
         uint256 configVersion = Math.max(p.configVersion, oracle.version());
         delete _positions[msg.sender];
         _positions[msg.sender].configVersion = configVersion;
+        configuredAt[msg.sender] = block.timestamp;
         totalReserves -= reserve;
         collateralToken.safeTransfer(msg.sender, collateral);
         if (reserve > 0) musd.safeTransfer(msg.sender, reserve);
@@ -238,6 +256,7 @@ contract LendingVault is Ownable {
         uint256 configVersion = Math.max(p.configVersion, version);
         delete _positions[borrower_];
         _positions[borrower_].configVersion = configVersion;
+        configuredAt[borrower_] = block.timestamp;
         totalReserves -= reserve;
         liquidity += debt;
 
@@ -263,6 +282,54 @@ contract LendingVault is Ownable {
         }
         _applyRepay(borrower_, oracleVersion_, originTxHash_, priceE6, targetDebt);
         return true;
+    }
+
+    /// @notice Same as `autoRepay`, for a callback that ReactiveRepay sent on a Chainlink round. The vault re-reads the
+    ///         same Chainlink proxy: the round must still be the latest, the answer positive and under an hour old, the
+    ///         price at or under the borrower's trigger, and the round newer than the borrower's last rule change.
+    /// @param roundId_ The proxy round id, (phaseId << 64) | aggregator round id.
+    function autoRepayFromFeed(address borrower_, uint256 roundId_, bytes32 originTxHash_) external returns (bool repaid_) {
+        if (msg.sender != receiver || receiver == address(0)) revert NotReceiver(msg.sender);
+        (bool skip, SkipReason reason, uint256 priceE6, uint256 targetDebt) = _checkFeed(borrower_, roundId_);
+        if (skip) {
+            emit CallbackSkipped(borrower_, originTxHash_, roundId_, reason);
+            return false;
+        }
+        _applyRepay(borrower_, roundId_, originTxHash_, priceE6, targetDebt);
+        return true;
+    }
+
+    /// @dev Chainlink checks, in the same spirit and order as `_check`; the first that fails is the skip reason.
+    function _checkFeed(address borrower_, uint256 roundId_)
+        internal
+        view
+        returns (bool skip_, SkipReason reason_, uint256 priceE6_, uint256 targetDebt_)
+    {
+        Position storage p = _positions[borrower_];
+        skip_ = true;
+        if (!p.open) return (true, SkipReason.NoPosition, 0, 0);
+        if (!p.enabled) return (true, SkipReason.ProtectionDisabled, 0, 0);
+        bool fresh;
+        uint256 updatedAt;
+        (fresh, reason_, priceE6_, updatedAt) = _feedRead(roundId_);
+        if (!fresh) return (true, reason_, 0, 0);
+        if (priceE6_ > p.triggerPriceE6) return (true, SkipReason.AboveTrigger, priceE6_, 0);
+        if (paid[borrower_][roundId_]) return (true, SkipReason.AlreadyPaid, priceE6_, 0);
+        if (updatedAt <= configuredAt[borrower_]) return (true, SkipReason.ConfiguredAfterRound, priceE6_, 0);
+        targetDebt_ = Math.mulDiv(collateralValueE6(p.collateral, priceE6_), BPS, TARGET_BPS);
+        if (p.debt <= targetDebt_) return (true, SkipReason.NothingToRepay, priceE6_, targetDebt_);
+        if (p.reserve == 0) return (true, SkipReason.ReserveEmpty, priceE6_, targetDebt_);
+        skip_ = false;
+    }
+
+    /// @dev Reads the Chainlink proxy: ok with the price, or the reason the round cannot be used.
+    function _feedRead(uint256 roundId_) internal view returns (bool ok_, SkipReason reason_, uint256 priceE6_, uint256 updatedAt_) {
+        if (address(feed) == address(0)) return (false, SkipReason.NoFeed, 0, 0);
+        (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
+        if (answer <= 0) return (false, SkipReason.InvalidFeedAnswer, 0, updatedAt);
+        if (block.timestamp > updatedAt + FEED_FRESHNESS) return (false, SkipReason.StaleFeed, 0, updatedAt);
+        if (uint256(roundId) != roundId_) return (false, SkipReason.NotLatestRound, 0, updatedAt);
+        return (true, reason_, Math.mulDiv(uint256(answer), 1e6, 10 ** feed.decimals()), updatedAt);
     }
 
     /// @dev The vault's checks, in order. The first that fails is the skip reason.

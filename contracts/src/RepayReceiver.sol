@@ -47,6 +47,23 @@ contract RepayReceiver is AbstractCallback {
         }
     }
 
+    /// @notice Same as `executeRepay`, for a callback ReactiveRepay sent on a Chainlink round: `roundId_` is the proxy
+    ///         round id, and the vault re-checks it against the Chainlink proxy.
+    function executeRepayFromFeed(address reactiveSender_, address[] calldata borrowers_, uint256 roundId_, bytes32 originTxHash_)
+        external
+        onlyServiceProvider
+        onlyCallbackSender(reactiveSender_)
+    {
+        if (borrowers_.length > MAX_BATCH) revert BatchTooLarge(borrowers_.length);
+        for (uint256 i; i < borrowers_.length; ++i) {
+            try vault.autoRepayFromFeed(borrowers_[i], roundId_, originTxHash_) returns (bool repaid) {
+                emit RepayCallback(reactiveSender_, roundId_, originTxHash_, borrowers_[i], repaid);
+            } catch {
+                emit RepayCallbackFailed(roundId_, borrowers_[i]);
+            }
+        }
+    }
+
     /// @notice Pays any outstanding debt to the callback proxy from this contract's balance.
     function coverDebt() external {
         _coverDebt();

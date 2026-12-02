@@ -54,7 +54,7 @@ contract XlmflowTest is Test {
         sys = MockSystemContract(payable(SYSTEM));
         proxy = new MockCallbackProxy();
 
-        reactive = new ReactiveRepay(BASE_SEPOLIA, address(oracle), address(vault), BASE_SEPOLIA, 1_000_000);
+        reactive = new ReactiveRepay(BASE_SEPOLIA, address(oracle), address(vault), BASE_SEPOLIA, 1_000_000, address(0), 0);
         receiver = new RepayReceiver(address(proxy), address(reactive), vault);
         vault.setReceiver(address(receiver));
         reactive.setRecipient(address(receiver));
