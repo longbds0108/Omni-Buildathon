@@ -7,19 +7,21 @@ Built for the Reactive Omni Buildathon, track **Every Second Counts**.
 **Demo video (2:02):** [xlmflow-demo.mp4](https://github.com/longbds0108/Omni-Buildathon/raw/main/media/xlmflow-demo.mp4) · **Docs:** `/docs/` in the app · **Dashboard:** `/app/`
 
 ```
-Base Sepolia (84532)                        Reactive Lasna (5318007)                    Base Sepolia (84532)
-PriceOracle ──PriceUpdated──────────────▶   ReactiveRepay.react()      ──callbacks──▶  callback proxy
- Chainlink ETH/USD sync or stress push        onlySystem, checks each log,               → RepayReceiver.executeRepay
-LendingVault ──RouteUpdated(borrower,       mirrors every borrower's trigger,            (proxy + injected sender)
-               trigger, active)──────────▶  once per oracle version: every borrower    → LendingVault.autoRepay × batch
-                                            with price ≤ trigger, 8 per callback          → AutoRepaid / CallbackSkipped
+Base Sepolia (84532)                          Reactive Lasna (5318007)                Base Sepolia (84532)
+Chainlink ETH/USD aggregator                  ReactiveRepay.react()   ──callbacks──▶ callback proxy (proxy + injected sender)
+ ──AnswerUpdated(answer, round)──────────▶     onlySystem, own checks                 → RepayReceiver.executeRepayFromFeed
+   a Chainlink round: no tx from us             per source; mirrors every               → LendingVault.autoRepayFromFeed × batch
+PriceOracle ──PriceUpdated(version)──────▶     borrower's trigger; once per              (re-reads the Chainlink proxy)
+   stress push / owner reset                    round or version: every borrower     → RepayReceiver.executeRepay
+LendingVault ──RouteUpdated(borrower,    ▶     with price ≤ trigger, 8 per callback    → LendingVault.autoRepay × batch
+               trigger, active)                                                      → AutoRepaid / CallbackSkipped
 ```
 
-Each run is joined across chains by **oracle version + origin tx hash**: `PriceUpdated` → `RepayRequested` → `AutoRepaid` or `CallbackSkipped`.
+Each run is joined across chains by **price id + origin tx hash + borrower**: the price id is the Chainlink proxy round id ((phaseId << 64) | aggregator round, always ≥ 2^64) for `AnswerUpdated`, or the oracle version for `PriceUpdated`. `AnswerUpdated` or `PriceUpdated` → `RepayRequested` → `AutoRepaid` or `CallbackSkipped`.
 
 ## One price update, nine loans, two callbacks (2 Dec 2026)
 
-Each run: ten fixture loans in the production vault, 1 mCOL against 1,100 mUSD, every rule mirrored on Lasna (`triggerOf`) before the price moves; then **one** price update from $1,900 to $1,500. Nine loans are eligible; ReactiveRepay cuts a batch every 8 borrowers, so the same update produces **two callbacks**. All transactions are linked by origin tx hash + oracle version + borrower; callbacks are sent by Reactive's callback operator through the callback proxy.
+On the 29 Nov deployment (archived, see [Testnet deployment](#testnet-deployment-live)). Each run: ten fixture loans in the production vault, 1 mCOL against 1,100 mUSD, every rule mirrored on Lasna (`triggerOf`) before the price moves; then **one** price update from $1,900 to $1,500. Nine loans are eligible; ReactiveRepay cuts a batch every 8 borrowers, so the same update produces **two callbacks**. All transactions are linked by origin tx hash + oracle version + borrower; callbacks are sent by Reactive's callback operator through the callback proxy.
 
 | Run | Price update (Base Sepolia) | Lasna tx (9 × RepayRequested) | Callback #1 | Callback #2 | Loans passing every check |
 |---|---|---|---|---|---|
@@ -58,11 +60,13 @@ First repay after drop 1, measured the same way for both (repay block − drop 1
 | `RepayRequested` | Reactive Lasna | the Aave route's ReactiveRepay `0x1F8A…7120` | [0x0357d17e…](https://lasna.reactscan.net/tx/0x0357d17e95d7afe731a4dee54fb86d3467e06f07a671a4b5dd600bd66850307f) |
 | Callback → `Pool.repay(USDC, onBehalfOf = borrower)` | Base Sepolia | Aave's own `Repay` event: **0.436112 USDC** repaid by AaveProtector for the borrower; variable debt 3.270829 → 2.834717 USDC; health factor **1.30 → 1.50** (read back with `getUserAccountData`); 8 blocks after the price | [0x5b383585…](https://sepolia.basescan.org/tx/0x5b383585f50ef812f330059d9487a3a4907b9fd3447857dfbdc8bed9a705b918) |
 
-Assumption: the trigger is the xlmflow PriceOracle; Aave values the position with its own oracle (Chainlink ETH/USD), which a stress price does not move. The demo proves the authenticated callback repays real Aave debt and raises the Aave health factor.
+This run used the stress path: the trigger was a PriceOracle price, which Aave's own valuation does not see. The Chainlink path uses the price Aave uses: `AaveOracle.getSourceOfAsset(WETH)` on Base Sepolia returns the same Chainlink ETH/USD proxy `0x4aDC…7cb1` that `AaveProtector.autoRepayFromFeed` re-reads ([docs/chainlink-source.md](docs/chainlink-source.md)).
 
 ## Verify it in two minutes
 
-Everything below is on the live testnet deployment and links to the explorers. Transactions are joined by event data (origin tx hash + oracle version + borrower, all indexed), never by time.
+Everything below is on chain and links to the explorers. Transactions are joined by event data (origin tx hash + price id + borrower, all indexed), never by time. The runs below took place on the 29 Nov 2026 deployment, archived in `contracts/deployments/testnet-2026-11-29/` and still on chain.
+
+**A loop triggered by a Chainlink round: not captured yet.** `bench/chainlink.mjs` armed two loans on the 2 Dec deployment at 13:47 UTC (a vault loan, borrower `0x70Ff…8C66`, and the Aave loan, borrower `0x6bf3…e9Dc`, both with a $1,844.71 trigger above the $1,677.01 Chainlink answer; rules mirrored on Lasna) and is waiting for the next `AnswerUpdated`. At the time of this commit the Chainlink network had published no round since 13:38:57 UTC, so there is no Chainlink-triggered `RepayRequested` or callback to show yet. Until there is, the Chainlink path is proven by the local tests only (`contracts/test/XlmflowFeed.t.sol`).
 
 **One full loop: a loan rescued from 115%** (oracle v5, 29 Nov 2026). 1 mCOL against 1,000 mUSD; the price fell from $1,652.33 to $1,150.
 
@@ -85,7 +89,7 @@ If Basescan shows a bot check, the same Base Sepolia transactions are on Blocksc
 
 "Unchanged" is checked on chain: the vault's previous event for this loan (`AutoRepaid` v24) left debt 653.33 and reserve 153.33, the next one (`AutoRepaid` v26) starts from the same numbers, and the skip is the only event for this loan in between.
 
-**What is proven where.** On chain: repays, the `NothingToRepay` skip above, a price above the trigger with no request (benchmark run 6), liquidations, and a late call that found the loan already liquidated (`CallbackSkipped(NoPosition)` in the keeper vault, [comparison](bench/results/2026-12-02-compare/summary.md)). Local tests only (`contracts/test/Xlmflow.t.sol`): a Reactive callback overtaken by a newer price (`NotLatestVersion`), the same callback delivered again (`AlreadyPaid`), an empty reserve (`ReserveEmpty`), and a manual repay, reserve withdrawal or closure while the callback is in flight.
+**What is proven where.** On chain: repays, the `NothingToRepay` skip above, a price above the trigger with no request (benchmark run 6), liquidations, and a late call that found the loan already liquidated (`CallbackSkipped(NoPosition)` in the keeper vault, [comparison](bench/results/2026-12-02-compare/summary.md)). Local tests only so far: the whole Chainlink-round path (`contracts/test/XlmflowFeed.t.sol`, listed under [Tests](#tests)). Local tests only (`contracts/test/Xlmflow.t.sol`): a Reactive callback overtaken by a newer price (`NotLatestVersion`), the same callback delivered again (`AlreadyPaid`), an empty reserve (`ReserveEmpty`), and a manual repay, reserve withdrawal or closure while the callback is in flight.
 
 **Benchmark, 2 Dec 2026** ([summary](bench/results/2026-12-02-loops/summary.md), [runs.csv](bench/results/2026-12-02-loops/runs.csv), [runs.json](bench/results/2026-12-02-loops/runs.json)): 20 price updates on the protected demo loan.
 
@@ -114,10 +118,10 @@ Every row has the three tx hashes and explorer links, blocks and timestamps, pri
 
 A keeper that polls faster than the gap between drops also saves the loan here; one that polls slower lets it be liquidated. Reactive reacted to each log in 1–2 s with no polling interval to tune.
 
-**Run it again.** `loops.mjs` and `compare.mjs` push prices with `setPrice`, so the operator must be the oracle owner: on this deployment that is the demo wallet; anyone can redeploy with `contracts/deploy.sh` and be the owner of their own copy. Signers come from the environment (a Foundry keystore with a password file, or `*_PRIVATE_KEY`); nothing in the repo holds a key.
+**Run it again.** `chainlink.mjs` waits for real Chainlink rounds; `loops.mjs` and `compare.mjs` push prices with `setPrice`, so the operator must be the oracle owner: on this deployment that is the demo wallet; anyone can redeploy with `contracts/deploy.sh` and be the owner of their own copy. Signers come from the environment (a Foundry keystore with a password file, or `*_PRIVATE_KEY`); nothing in the repo holds a key.
 
 ```bash
-cd contracts && forge test                     # 54 tests: 46 core + 8 for the Aave adapter
+cd contracts && forge test                     # 70 tests: 46 core, 8 Aave adapter, 16 Chainlink path
 DEPLOY_TAG=testnet forge script script/DeployKeeperFixture.s.sol --rpc-url https://sepolia.base.org --broadcast --account <owner>   # once, for the comparison
 cd ../bench && npm install
 OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> node loops.mjs                     # 20 runs → bench/results/<date>-loops/
@@ -125,6 +129,7 @@ OPERATOR_ACCOUNT=<keystore> OPERATOR_PASSWORD_FILE=<file> BORROWER_ACCOUNT=<keys
 node multi.mjs                                 # 3 runs, ten derived fixture wallets → bench/results/<date>-multi/ (node multi.mjs --cleanup closes them)
 COMPARE_REPS='[{"period":2,"phase":0.25,"gap":6}, …]' RUN_SUFFIX=-grid node compare.mjs
 STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol …  &&  node aave.mjs   # Aave V3 fixture and demo
+ROUNDS=3 node chainlink.mjs                    # arms a vault loan and an Aave loan, waits for real Chainlink rounds → bench/results/<date>-chainlink/
 ```
 
 ## Buildathon submission
@@ -141,7 +146,7 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 | Timers on Base Sepolia | Price freshness (15 min), faucet cooldown (1 h) and feed age (24 h) all use `block.timestamp`, never block counts |
 | Built during the event | First commit on 17 Nov 2026 |
 
-**What Reactive does here, with no off-chain bot:** `ReactiveRepay` holds two subscriptions. It mirrors every borrower's protection rule from the vault's `RouteUpdated` event (up to 32 loans, each with its own trigger, changed at any time without a redeploy), and on every new oracle version it decides which loans need a repay and batches them into callbacks of up to 8 borrowers. The vault then re-checks ten conditions per borrower before it moves any funds, and records a reason when it skips.
+**What Reactive does here, with no off-chain bot:** `ReactiveRepay` holds three subscriptions. It mirrors every borrower's protection rule from the vault's `RouteUpdated` event (up to 32 loans, each with its own trigger, changed at any time without a redeploy). On every **Chainlink ETH/USD round** (`AnswerUpdated` on the aggregator, published by the Chainlink network with no transaction from us) and on every stress price from the PriceOracle, it decides which loans need a repay and batches them into callbacks of up to 8 borrowers. The vault then re-checks the same source (for a round: still the latest on the proxy, positive, under an hour old) and the borrower's rule before it moves any funds, and records a reason when it skips.
 
 ## Try it with your own wallet
 
@@ -149,7 +154,7 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 2. **Position → Get test tokens**: 2 mCOL and 2,000 mUSD from the token faucets (once per hour per wallet).
 3. Approve mCOL and open 1 mCOL against 1,000 mUSD. If the price is stale: **Push price → Use market price** (Chainlink ETH/USD).
 4. **Protection**: set your own trigger and limit, turn protection on, fund the reserve. The *Triggers* card shows **In sync** once ReactiveRepay on Lasna has mirrored your rule, usually within seconds.
-5. **Push price** at or under your trigger (any wallet may move the price by at most 40% per update). The repay lands within a couple of seconds; follow it in Activity and Execution Details.
+5. Either wait: with a trigger above the current Chainlink ETH/USD price, the next Chainlink round (every 2–3 minutes in the middle of the testnet distribution) repays the loan with no transaction from you. Or **Push price** at or under your trigger (any wallet may move the price by at most 40% per update); the repay lands within a couple of seconds. Follow oracle-version runs in Activity and Execution Details; Chainlink-round callbacks show in the event log as "Chainlink round N".
 6. Loans without protection that fall under 120% get a **Liquidate** button on the Activity page.
 
 ## Repository
@@ -158,7 +163,8 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 |---|---|
 | `contracts/` | Foundry project: contracts, tests, deploy scripts, manifest builder |
 | `frontend/` | Vite homepage (`/`), docs (`/docs/`) and React + TypeScript + viem + wagmi/RainbowKit dashboard (`/app/`) |
-| `bench/` | Testnet benchmarks: `loops.mjs` (full-loop latency), `multi.mjs` (one update, many loans, two callbacks), `compare.mjs` (Reactive vs polling keeper), `aave.mjs` (Aave V3 position); results in `bench/results/` |
+| `bench/` | Testnet benchmarks: `chainlink.mjs` (loops triggered by real Chainlink rounds), `loops.mjs` (full-loop latency), `multi.mjs` (one update, many loans, two callbacks), `compare.mjs` (Reactive vs polling keeper), `aave.mjs` (Aave V3 position); results in `bench/results/` |
+| `docs/chainlink-source.md` | The Chainlink ETH/USD aggregator on Base Sepolia: event layout, topic0, round ids, measured cadence |
 | `contracts/src/integrations/AaveProtector.sol` | Aave V3 adapter: same route and callback contracts, repays Aave debt on the borrower's behalf |
 | `media/xlmflow-demo.mp4` | The demo video |
 | `docs/demo-video.md` | Shot list of the recorded demo video |
@@ -172,10 +178,11 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 | Contract | Chain | Role |
 |---|---|---|
 | `TestToken` (mCOL, 18 decimals; mUSD, 6 decimals) | Base Sepolia | Test tokens; anyone may `claim()` (2 mCOL / 2,000 mUSD, once per hour) |
-| `PriceOracle` | Base Sepolia | `syncFromFeed()` copies **Chainlink ETH/USD** (anyone); `pushPrice()` is a public stress test, at most ±40% per update; `setPrice()` is an owner reset. `version` +1 per update; emits `PriceUpdated(uint256 indexed version, uint256 priceE6, uint256 updatedAt)` |
-| `LendingVault` | Base Sepolia | Zero-interest loans for any wallet, per-borrower reserve and protection rule, **real liquidation under 120%**, `autoRepay` for the registered receiver, `RouteUpdated` on every rule change |
-| `ReactiveRepay` | Reactive Lasna | Mirrors every borrower's trigger from `RouteUpdated`; on each oracle version, requests repays for every loan whose trigger is hit, 8 per callback |
-| `RepayReceiver` | Base Sepolia | `executeRepay(address reactiveSender, address[] borrowers, uint256 oracleVersion, bytes32 originTxHash)` behind `onlyServiceProvider` + `onlyCallbackSender`; one borrower can never block the others (`try`/`catch`) |
+| Chainlink ETH/USD | Base Sepolia | Not ours. Proxy `0x4aDC…7cb1` (8 decimals, phase 1), aggregator `0xa24A…e7a3` emits `AnswerUpdated(int256 indexed current, uint256 indexed roundId, uint256 updatedAt)` on every round |
+| `PriceOracle` | Base Sepolia | `pushPrice()` is a public stress test, at most ±40% per update; `syncFromFeed()` copies Chainlink ETH/USD (anyone); `setPrice()` is an owner reset. `version` +1 per update; emits `PriceUpdated(uint256 indexed version, uint256 priceE6, uint256 updatedAt)`. `feed()` is the Chainlink proxy |
+| `LendingVault` | Base Sepolia | Zero-interest loans for any wallet, per-borrower reserve and protection rule, **real liquidation under 120%**, `autoRepay` (oracle version) and `autoRepayFromFeed` (Chainlink round, re-read from the proxy) for the registered receiver, `RouteUpdated` on every rule change |
+| `ReactiveRepay` | Reactive Lasna | Mirrors every borrower's trigger from `RouteUpdated`; on each Chainlink round and each oracle version, requests repays for every loan whose trigger is hit, 8 per callback |
+| `RepayReceiver` | Base Sepolia | `executeRepayFromFeed(address reactiveSender, address[] borrowers, uint256 roundId, bytes32 originTxHash)` and `executeRepay(…, uint256 oracleVersion, …)`, both behind `onlyServiceProvider` + `onlyCallbackSender`; one borrower can never block the others (`try`/`catch`) |
 
 ### Vault rules
 
@@ -186,6 +193,7 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 - `autoRepay` checks, in order: position open, protection on, price fresh, price at or under the borrower's trigger, callback carries the latest oracle version, not yet paid for this borrower and version, version newer than the last open or configuration, something to repay. A valid but inapplicable callback is **skipped** with a `CallbackSkipped(reason)` event, not reverted. Unauthorised callers revert.
 - Lendable liquidity and reserves are booked apart: vault mUSD balance = `liquidity + totalReserves`.
 - `configVersion` only rises, so a callback requested before a reconfiguration, a reopen or a liquidation never touches the new rule or loan.
+- `autoRepayFromFeed` (a Chainlink round) checks, in order: position open, protection on, the proxy's `latestRoundData()` (answer above zero → else `InvalidFeedAnswer`; `updatedAt` within **1 hour** of `block.timestamp` → else `StaleFeed`; round id equal to the callback's → else `NotLatestRound`), price at or under the trigger, not yet paid for this borrower and round, round `updatedAt` after the borrower's last open or configuration (`ConfiguredAfterRound`), something to repay, reserve not empty. Round ids are ≥ 2^64 and oracle versions are small, so one `paid` map covers both without collisions: a Chainlink round and a stress price at the same level each repay at most once, and the second finds the loan already at 150% (`NothingToRepay`).
 
 ### Reactive Network specifics (Omni)
 
@@ -199,8 +207,8 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 | Faucet (Base Sepolia → lREACT) | `request(address)` on `0x2afaFD298b23b62760711756088F75B7409f5967`, 1 ETH → 100 lREACT |
 
 - Library: **reactive-lib-omni v0.1.0**, commit `3ade0dcf1d27e67e5783ef807e73a1b9e0c0cce8`. Other pins: OpenZeppelin Contracts v5.1.0, forge-std v1.9.4, Solidity 0.8.29.
-- Two subscriptions through the system contract: `RouteUpdated(address,uint256,bool)` from the vault and `PriceUpdated(uint256,uint256,uint256)` from the oracle. `react()` is `onlySystem`; logs that don't match (chain, emitter, topic, `opCode` 2, 64-byte data) are ignored rather than reverted, because a reverted `react()` is still charged.
-- One decision per oracle version (`handled[version]`); at most 32 mirrored loans (`RouteRejected` beyond that); callbacks carry up to 8 borrowers with a 1,000,000 gas limit (a full batch of 8 repays uses well under that in `test_BatchesSplitAtEightAndFitGasLimit`).
+- Three subscriptions through the system contract, all on Base Sepolia: `RouteUpdated(address,uint256,bool)` from the vault, `PriceUpdated(uint256,uint256,uint256)` from the oracle, and `AnswerUpdated(int256,uint256,uint256)` (topic0 `0x0559884f…6fc5f`) from the Chainlink ETH/USD aggregator, whose address and phase id the deploy script reads from the proxy. `react()` is `onlySystem`; logs that don't match are ignored rather than reverted, because a reverted `react()` is still charged. Each source has its own shape check: vault and oracle logs need `opCode` 2 and 64 bytes of data; Chainlink logs need `opCode` 3, 32 bytes of data, an answer above zero and an aggregator round under 2^64.
+- One decision per oracle version (`handled[version]`) and per Chainlink proxy round (`handledRound[(phaseId << 64) | round]`); the callback's function says which source it is (`executeRepayFromFeed` or `executeRepay`). At most 32 mirrored loans (`RouteRejected` beyond that); callbacks carry up to 8 borrowers with a 1,000,000 gas limit (a full batch of 8 repays uses well under that in `test_BatchesSplitAtEightAndFitGasLimit` and `test_FeedBatchesSplitAtEightAndFitGasLimit`).
 - The payload's first argument is `address(0)`; the callback proxy overwrites it with ReactiveRepay's address.
 - Funding: `depositTo(address)` on the system contract for ReactiveRepay (lREACT) and on the callback proxy for RepayReceiver (Base Sepolia ETH). Both contracts expose `coverDebt()`.
 
@@ -210,10 +218,10 @@ STEP=1..4 DEPLOY_TAG=testnet forge script ../contracts/script/DeployAave.s.sol �
 
 ```bash
 cd contracts
-forge test            # 54 tests (46 core, 8 Aave adapter), including a 256-run fuzz of the repay bounds
+forge test            # 70 tests (46 core, 8 Aave adapter, 16 Chainlink path), including a 256-run fuzz of the repay bounds
 ```
 
-Covers: price above, at and below the trigger; wrong chain, emitter, topic and log shape, forged route logs; unauthorised `react`; wrong proxy and wrong injected sender; duplicate request and duplicate callback; out-of-order and stale callbacks; protection off; **each borrower's own trigger, changed without a redeploy**; a lagging route overridden by the vault's own rule; the 32-loan cap; batches split at 8 and within the gas limit; reconfiguration and reopen; zero debt, limit below the gap, empty reserve; reserve isolation; decimal precision; liquidity books; **liquidation rules, bonus math and a stale-price guard**; **the same crash on a protected and an unprotected loan**; Chainlink sync (decimals, stale, invalid answer); the ±40% stress bound; the faucet cooldown. **Late and repeated callbacks:** a manual partial repay while the callback is in flight (the vault repays only the gap left), a manual repay back to safety (skipped), liquidation, reserve withdrawal or loan closure before the callback lands (skipped, nothing moves), a short reserve shared by two requests (spent once, never overdrawn), two close requests delivered newest first (debited once), the same callback delivered three times and the same borrower twice in one batch (repaid once). Each checks debt, reserve, position state and the vault's books, not only events. `test_AcceptanceScenario` replays the brief: $1,800 → 180%; $1,400 → 140%, no request; $1,350 → request, repay 100 mUSD, debt 900, reserve 50, back to 150%.
+Covers: price above, at and below the trigger; wrong chain, emitter, topic and log shape, forged route logs; unauthorised `react`; wrong proxy and wrong injected sender; duplicate request and duplicate callback; out-of-order and stale callbacks; protection off; **each borrower's own trigger, changed without a redeploy**; a lagging route overridden by the vault's own rule; the 32-loan cap; batches split at 8 and within the gas limit; reconfiguration and reopen; zero debt, limit below the gap, empty reserve; reserve isolation; decimal precision; liquidity books; **liquidation rules, bonus math and a stale-price guard**; **the same crash on a protected and an unprotected loan**; Chainlink sync (decimals, stale, invalid answer); the ±40% stress bound; the faucet cooldown. **Late and repeated callbacks:** a manual partial repay while the callback is in flight (the vault repays only the gap left), a manual repay back to safety (skipped), liquidation, reserve withdrawal or loan closure before the callback lands (skipped, nothing moves), a short reserve shared by two requests (spent once, never overdrawn), two close requests delivered newest first (debited once), the same callback delivered three times and the same borrower twice in one batch (repaid once). Each checks debt, reserve, position state and the vault's books, not only events. `test_AcceptanceScenario` replays the brief: $1,800 → 180%; $1,400 → 140%, no request; $1,350 → request, repay 100 mUSD, debt 900, reserve 50, back to 150%. **Chainlink path** (`contracts/test/XlmflowFeed.t.sol`, with `MockChainlinkAggregator` emitting the real `AnswerUpdated` layout): three subscriptions; a round repays with no transaction from the borrower or the operator; a foreign emitter, wrong topic, wrong `opCode`, wrong data length, another chain or an aggregator round of 2^64 or more is ignored; an answer of zero or less is ignored; a duplicate round requests nothing; a round above the trigger requests nothing; a stale feed (`StaleFeed`), a superseded round (`NotLatestRound`, then the newer round repays), an invalid answer, a rule changed after the round and a vault with no feed are skipped; a Chainlink round and a stress push at the same price, in either order, repay once; nine borrowers on one round split 8 + 1 and fit the gas limit; only the receiver may call the feed path; and `AaveProtector` repays a mock Aave pool's variable debt on a round.
 
 ### Dashboard
 
@@ -248,9 +256,9 @@ cp .env.example .env && $EDITOR .env && source .env     # ACCOUNT (Foundry keyst
 `deploy.sh` checks the chain IDs and that the callback proxy, the system contract and the Chainlink feed have bytecode, then:
 
 1. **Base Sepolia:** faucet tokens, `PriceOracle` on Chainlink ETH/USD, `LendingVault` with 100,000 mUSD of liquidity, two funded demo wallets, first price synced from Chainlink.
-2. **Lasna:** deploy `ReactiveRepay` for the vault and the oracle.
+2. **Lasna:** deploy `ReactiveRepay` for the vault, the oracle and the Chainlink aggregator (read from the proxy's `aggregator()` and `phaseId()`; the script requires 8 decimals).
 3. **Base Sepolia:** deploy `RepayReceiver`, register it on the vault, fund its callback gas.
-4. **Lasna:** set the recipient, fund reactive gas, register both subscriptions.
+4. **Lasna:** set the recipient, fund reactive gas, register the three subscriptions.
 
 It writes `contracts/deployments/testnet/manifest.json` (every address and deploy or funding tx) and publishes it to the dashboard. Then open the two demo loans:
 
@@ -277,27 +285,29 @@ The 2 Dec benchmark (20 runs, p50 6 blocks / 1 s, p95 7.1 blocks / 2 s) is in [V
 
 ## Testnet deployment (live)
 
-Deployed on 29 Nov 2026. The full manifest, with every deploy and funding transaction, is `contracts/deployments/testnet/manifest.json`.
+Deployed on 2 Dec 2026 with `contracts/deploy.sh`. The full manifest, with every deploy and funding transaction, is `contracts/deployments/testnet/manifest.json`; the Aave fixture is `contracts/deployments/testnet/aave.json`.
 
 | Contract | Chain | Address |
 |---|---|---|
-| PriceOracle | Base Sepolia | [`0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC`](https://sepolia.basescan.org/address/0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC) |
-| LendingVault | Base Sepolia | [`0xd5ABd5780E7340ECACCbEE0D34bE9c8a9e2aCd28`](https://sepolia.basescan.org/address/0xd5ABd5780E7340ECACCbEE0D34bE9c8a9e2aCd28) |
-| RepayReceiver | Base Sepolia | [`0x0cC583c6C2A5Fb0927F8434bC3b3Bd1c0dFe11c1`](https://sepolia.basescan.org/address/0x0cC583c6C2A5Fb0927F8434bC3b3Bd1c0dFe11c1) |
-| mCOL | Base Sepolia | [`0x0986489B8d112dC60FCb7be051d383E4d036Ac7f`](https://sepolia.basescan.org/address/0x0986489B8d112dC60FCb7be051d383E4d036Ac7f) |
-| mUSD | Base Sepolia | [`0x882885B55f8Dc00d627d21C4b31419aE32dCfD97`](https://sepolia.basescan.org/address/0x882885B55f8Dc00d627d21C4b31419aE32dCfD97) |
-| ReactiveRepay | Reactive Lasna | [`0xc05A1f041a42FFa96FC24a3aeBc576b1157aA7F6`](https://lasna.reactscan.net/address/0xc05A1f041a42FFa96FC24a3aeBc576b1157aA7F6) |
-| Chainlink ETH/USD | Base Sepolia | [`0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1`](https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1) |
+| PriceOracle | Base Sepolia | [`0x47996ddc08aE7438F5c29a99f7f184FB7FEb30c8`](https://sepolia.basescan.org/address/0x47996ddc08aE7438F5c29a99f7f184FB7FEb30c8) |
+| LendingVault | Base Sepolia | [`0x45e4CeaF5CC516d8323C87fBbE240603C1f91aEf`](https://sepolia.basescan.org/address/0x45e4CeaF5CC516d8323C87fBbE240603C1f91aEf) |
+| RepayReceiver | Base Sepolia | [`0xd2AB347fF5D44340A589bedC32e097790c940402`](https://sepolia.basescan.org/address/0xd2AB347fF5D44340A589bedC32e097790c940402) |
+| mCOL | Base Sepolia | [`0xB7CB525fFeefF013178C98Da4109eE845D737e55`](https://sepolia.basescan.org/address/0xB7CB525fFeefF013178C98Da4109eE845D737e55) |
+| mUSD | Base Sepolia | [`0xE77EfC6C2A82915e566F457fe1EE624f97821f2A`](https://sepolia.basescan.org/address/0xE77EfC6C2A82915e566F457fe1EE624f97821f2A) |
+| ReactiveRepay (three subscriptions) | Reactive Lasna | [`0x1E6C541c6d12636D705FF06BaA0e9b0889bEa2a4`](https://lasna.reactscan.net/address/0x1E6C541c6d12636D705FF06BaA0e9b0889bEa2a4) |
+| Chainlink ETH/USD proxy (not ours) | Base Sepolia | [`0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1`](https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1) |
+| Chainlink ETH/USD aggregator (not ours; emits `AnswerUpdated`) | Base Sepolia | [`0xa24A68DD788e1D7eb4CA517765CFb2b7e217e7a3`](https://sepolia.basescan.org/address/0xa24A68DD788e1D7eb4CA517765CFb2b7e217e7a3) |
 | Demo loan, protected (also oracle owner) | Base Sepolia | `0xF9642B695D4DDf58599c953a791F94c2e96b6a57` |
 | Demo loan, unprotected | Base Sepolia | `0x7a7029FfC5C29Dd41FEa7b03d8BBfaCB844caF2D` |
-| Keeper comparison vault (benchmark fixture only, receiver = keeper wallet) | Base Sepolia | [`0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375`](https://sepolia.basescan.org/address/0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375) |
-| AaveProtector (Aave V3 adapter, fixture) | Base Sepolia | [`0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501`](https://sepolia.basescan.org/address/0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501) |
-| ReactiveRepay for the Aave route (same code) | Reactive Lasna | [`0x1F8A235387763A67E4f293E1bDFC65E149437120`](https://lasna.reactscan.net/address/0x1F8A235387763A67E4f293E1bDFC65E149437120) |
-| RepayReceiver for the Aave route (same code) | Base Sepolia | [`0xE62D2B4Aba165fc05AE32A4c89e18B7A7b3B4a34`](https://sepolia.basescan.org/address/0xE62D2B4Aba165fc05AE32A4c89e18B7A7b3B4a34) |
+| AaveProtector (Aave V3 adapter, fixture) | Base Sepolia | [`0xdf90F065B5470B6e8A216C1E9A12e24507Fba3f1`](https://sepolia.basescan.org/address/0xdf90F065B5470B6e8A216C1E9A12e24507Fba3f1) |
+| ReactiveRepay for the Aave route (same code, three subscriptions) | Reactive Lasna | [`0x54B47e68e7F83ceD725bCef05245E9152601DdE4`](https://lasna.reactscan.net/address/0x54B47e68e7F83ceD725bCef05245E9152601DdE4) |
+| RepayReceiver for the Aave route (same code) | Base Sepolia | [`0x9163bb6F5303e3d4F71b00aDEa2ec428E35ef367`](https://sepolia.basescan.org/address/0x9163bb6F5303e3d4F71b00aDEa2ec428E35ef367) |
 
-Earlier deployments (17 and 18 Nov 2026, single-borrower design) are archived in `contracts/deployments/testnet-2026-11-17/` and `contracts/deployments/testnet-2026-11-18/`.
+**29 Nov 2026 deployment** (oracle versions only, no Chainlink subscription), archived in `contracts/deployments/testnet-2026-11-29/` and still on chain. Every run in this README took place there, including the benchmarks dated 2 Dec: PriceOracle [`0xE76e…0EdC`](https://sepolia.basescan.org/address/0xE76e8B71035f299e7095EcA07F9Be31DDd260EdC), LendingVault [`0xd5AB…Cd28`](https://sepolia.basescan.org/address/0xd5ABd5780E7340ECACCbEE0D34bE9c8a9e2aCd28), RepayReceiver [`0x0cC5…11c1`](https://sepolia.basescan.org/address/0x0cC583c6C2A5Fb0927F8434bC3b3Bd1c0dFe11c1), ReactiveRepay [`0xc05A…A7F6`](https://lasna.reactscan.net/address/0xc05A1f041a42FFa96FC24a3aeBc576b1157aA7F6), keeper comparison vault [`0x7e8a…8375`](https://sepolia.basescan.org/address/0x7e8af6Dd43893B66A431eA965b4EEA6Bf6DA8375), AaveProtector [`0xdB55…A501`](https://sepolia.basescan.org/address/0xdB553cb591eDF3cB2b8646B70d87609E4bFbA501) with its ReactiveRepay [`0x1F8A…7120`](https://lasna.reactscan.net/address/0x1F8A235387763A67E4f293E1bDFC65E149437120) and RepayReceiver [`0xE62D…4a34`](https://sepolia.basescan.org/address/0xE62D2B4Aba165fc05AE32A4c89e18B7A7b3B4a34). Earlier deployments (17 and 18 Nov 2026, single-borrower design) are archived in `contracts/deployments/testnet-2026-11-17/` and `contracts/deployments/testnet-2026-11-18/`.
 
 ## Testnet proof
+
+On the 29 Nov 2026 deployment (archived in `contracts/deployments/testnet-2026-11-29/`).
 
 ### The crash demo (oracle v5): same crash, two loans
 
@@ -332,6 +342,16 @@ Both demo loans: 1 mCOL against 1,000 mUSD at the Chainlink price of $1,652.33 (
 | v19 | $1,010 | burst | 65,204,595 | 65,204,602 | 7 | 2 s | AutoRepaid | [`0xe0cc9b60…72f586`](https://sepolia.basescan.org/tx/0xe0cc9b60675c68f0ff6c8a41a3058f80547b4d3f48992e8f979cb3f83572f586) | [`0x02d5fb3f…faadea`](https://lasna.reactscan.net/tx/0x02d5fb3f81e8351853a04696b2ce5d5d5358e6c0186d9487ffa81d550dfaadea) | [`0x89b3a0c5…0d42a6`](https://sepolia.basescan.org/tx/0x89b3a0c5c9bc8e08d3531a9873186c9f89d14b773c20c6404f60f475c50d42a6) |
 | v20 | $1,000 | burst | 65,204,603 | 65,204,608 | 5 | 1 s | AutoRepaid | [`0xb9daecd6…97a1bd`](https://sepolia.basescan.org/tx/0xb9daecd6481938a06ca7c80af0d1f3144ea8a4b4404ca59ce71c16a5ee97a1bd) | [`0xf421058b…46f843`](https://lasna.reactscan.net/tx/0xf421058b7b565e819824771df22825a3539c718b228c706cc48616424746f843) | [`0xbd22ffbf…943d71`](https://sepolia.basescan.org/tx/0xbd22ffbf484b2ae899ed8154e5b3af9bfbf0a02eb66127a0164b9dce46943d71) |
 | v22 | $1,480 | self-serve wallet, own $1,500 trigger | 65,206,095 | 65,206,101 | 6 | 2 s | AutoRepaid | [`0x19dc5a93…172288`](https://sepolia.basescan.org/tx/0x19dc5a9341e6964fbf7eccfbaf722586f9a0fbb9a1b5ca26984f83851b172288) | [`0x76d1a313…9d4ca4`](https://lasna.reactscan.net/tx/0x76d1a313323dd8e155168ae30fd695b625c0e694b717bcb03a1970be7a9d4ca4) | [`0xdc3946d4…959d48`](https://sepolia.basescan.org/tx/0xdc3946d47890cf52d88c43d04d6ec927bb4c52ee489986f853d8ff12ca959d48) |
+
+## Limitations
+
+- **The Chainlink subscription costs lREACT on every round.** ReactiveRepay reacts to every Chainlink ETH/USD round, whether or not a loan is affected: about 315 rounds a day on Base Sepolia (628 in 47.9 h, [docs/chainlink-source.md](docs/chainlink-source.md)). Measured on the main route right after deployment: 0.0714 lREACT over 5 rounds that triggered no loan, about **0.0143 lREACT per round, about 4.5 lREACT a day per route** before any callback. At 13:51 UTC on 2 Dec the main route held 5.876 lREACT and the Aave route 3.966: about 1.3 and 0.9 days at that rate. Each route has to be topped up (`depositTo` on the system contract, then `coverDebt()` if a debt was recorded), or Reactive stops running its `react()`.
+- **Two price paths.** Opening a loan, `liquidate` and the stress test read the PriceOracle (a Chainlink copy via `syncFromFeed`, a stress price or an owner reset); only the Chainlink-round callbacks read the proxy directly. A stress price can make a loan liquidatable at a price Chainlink never published. That is the point of the stress test, and it is a testnet feature.
+- **The market sets the timing.** The testnet feed follows the real ETH/USD price: a demo cannot choose when a round lands (33 s to 20.5 min apart in the 48 h measured) or how far it moves (median 0.17% per round). `bench/chainlink.mjs` sets a trigger above the market so that the next round fires. Crashes on demand still go through `pushPrice`.
+- **A superseded round is skipped, not retried.** If a newer round is on the proxy when the callback lands, the vault skips (`NotLatestRound`); the newer round gets its own decision on Lasna. The same holds for oracle versions (`NotLatestVersion`).
+- **Rule changes are ordered by block timestamp for Chainlink rounds.** A round whose `updatedAt` is at or before the borrower's last open or configuration is skipped (`ConfiguredAfterRound`). Timestamps have 1 s resolution, so a rule changed in the same second as a round treats that round as older.
+- **Scale.** At most 32 mirrored loans per ReactiveRepay and 8 borrowers per callback.
+- **Testnet only.** Mock tokens (mCOL is priced at ETH/USD), zero-interest loans, no audit. The Aave adapter repays variable debt in one asset (USDC) for a fixture position.
 
 ## License
 
