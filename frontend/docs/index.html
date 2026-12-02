@@ -583,7 +583,7 @@
         <section id="limits" class="doc">
           <h2>Limits and costs</h2>
           <ul class="bullets">
-            <li><b>Every Chainlink round costs lREACT.</b> ReactiveRepay reacts to every round, about 315 a day on testnet, whether or not a loan is affected: about 0.0143 lREACT each, about 4.5 lREACT a day per ReactiveRepay. Its reserve at the system contract has to be topped up.</li>
+            <li><b>Every Chainlink round costs lREACT.</b> ReactiveRepay reacts to every round, about 315 a day on testnet, whether or not a loan is affected: about 0.014 lREACT each (0.014276 on the main route, 0.013818 on the Aave route), about 4.5 to 7 lREACT a day per ReactiveRepay depending on how often Chainlink posts. Its reserve at the system contract has to be topped up.</li>
             <li><b>Two price paths.</b> Opening a loan, liquidation and stress tests use the xlmflow oracle; only Chainlink-round callbacks read the Chainlink proxy directly.</li>
             <li><b>The market sets the timing.</b> Nobody chooses when a Chainlink round lands or how far it moves; crashes on demand go through stress prices.</li>
             <li><b>A superseded round is skipped.</b> If a newer round is on the proxy when the callback lands, the vault skips (<i>Not latest round</i>) and the newer round gets its own decision.</li>
